@@ -62,14 +62,25 @@ function windowDate_(cell, cutoverYm, monthsBefore, monthsAfter) {
   return null;
 }
 
-function kindOf_(kindCell, name, content) {
-  var all = [kindCell, name, content].join(' ');
-  if (/金型/.test(all)) return '金型';
-  if (/開発/.test(String(name) + String(content))) return '開発費';
-  if (/販促/.test(kindCell)) return '販促物';
-  if (/資材/.test(kindCell)) return '資材';
-  if (/商品/.test(kindCell)) return '商品';
-  return '';
+/** 種別セルの言葉で決める。決まらない・空なら品名・内容とタブ名から推定（推定: true）。 */
+function inferKind(kindCell, name, content, tab) {
+  var cell = String(kindCell || ''), nm = String(name || ''), ct = String(content || '');
+  if (cell.trim()) {
+    if (/金型/.test(cell + ' ' + nm + ' ' + ct)) return { 種別: '金型', 推定: false };
+    if (/開発/.test(cell + nm + ct)) return { 種別: '開発費', 推定: false };
+    if (/販促/.test(cell)) return { 種別: '販促物', 推定: false };
+    if (/資材/.test(cell)) return { 種別: '資材', 推定: false };
+    if (/商品/.test(cell)) return { 種別: '商品', 推定: false };
+  }
+  if (/金型/.test(nm + '\n' + ct)) return { 種別: '金型', 推定: true };
+  if (/開発|デザイン費|設計費/.test(nm + '\n' + ct)) return { 種別: '開発費', 推定: true };
+  if (/販促/.test(String(tab || ''))) return { 種別: '販促物', 推定: true };
+  return { 種別: '商品', 推定: true };
+}
+
+/** 取消・キャンセル済みか。「キャンセル費用／料／不可」は取消ではない。欄をまたがないよう改行でつなぐ。 */
+function isCancelled_(name, content, memo) {
+  return /取消|キャンセル(?!費用|料|不可)/.test([name, content, memo].join('\n'));
 }
 
 function parseRemittances_(text, ctx, kind) {
@@ -95,8 +106,8 @@ function mapYomiRow(row, headerRow, ctx) {
   var orderDate = windowDate_(get(['発注日']), ctx.移行月, 11, 0);
   var ap = String(get(['稟議']) || '').match(/AP\d+/);
   if (!ap) ap = row.map(String).join(' ').match(/AP\d+/);
-  var kind = kindOf_(String(get(['種別']) || ''), name, content);
-  if (!kind) warnings.push('種別不明');
+  var kind = inferKind(String(get(['種別']) || ''), name, content, ctx.タブ);
+  if (kind.推定) warnings.push('種別を推定: ' + kind.種別);
   var qty = layout === 'nopending' ? '' : numOrBlank_(get(['発注数']));
   if (layout === 'nopending') warnings.push('発注数なし：注文書から復元が必要');
   var price, currency = '円';
@@ -105,9 +116,9 @@ function mapYomiRow(row, headerRow, ctx) {
     price = totalJpy !== '' && qty ? totalJpy / qty : '';
     warnings.push('外貨単価は合計金額から逆算');
   } else price = numOrBlank_(get(['単価']));
-  var cancelled = /取消/.test(content + String(get(['メモ']) || ''));
+  var cancelled = isCancelled_(name, content, String(get(['メモ']) || ''));
   var line = { ブランド: ctx.ブランド, 仕入先コード: ctx.仕入先コード, 発注日: orderDate || '',
-    稟議AP: ap ? ap[0] : '', 通貨: currency, 換算レート: '', 種別: kind, 商品コード: '', 品名: name || content.split('\n')[0],
+    稟議AP: ap ? ap[0] : '', 通貨: currency, 換算レート: '', 種別: kind.種別, 商品コード: '', 品名: name || content.split('\n')[0],
     単価: price, 数量: qty, 納期予定月: parseDueMonth(get(['納期（予定）', '納期']), orderDate, ctx.移行月),
     状態: cancelled ? '取消' : '発注中', メモ: '移行: 管理No.' + String(get(['管理　No.']) || '').trim() };
   var payments = parseRemittances_(get(['支払い前金']), ctx, '前金')
@@ -136,4 +147,4 @@ function reconcileBrand(oldTotal, ledgerTotal) {
   return { ok: diff === 0, diff: diff };
 }
 
-if (typeof module !== 'undefined') module.exports = { alreadyMigrated: alreadyMigrated, detectLayout: detectLayout, parseDueMonth: parseDueMonth, windowDate_: windowDate_, parseRemittances_: parseRemittances_, mapYomiRow: mapYomiRow, selectOpenRows: selectOpenRows, reconcileBrand: reconcileBrand };
+if (typeof module !== 'undefined') module.exports = { alreadyMigrated: alreadyMigrated, detectLayout: detectLayout, parseDueMonth: parseDueMonth, windowDate_: windowDate_, parseRemittances_: parseRemittances_, mapYomiRow: mapYomiRow, inferKind: inferKind, isCancelled_: isCancelled_, selectOpenRows: selectOpenRows, reconcileBrand: reconcileBrand };

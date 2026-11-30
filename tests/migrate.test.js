@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fx = require('./fixtures/yomi-samples.json');
-const { detectLayout, parseDueMonth, mapYomiRow, selectOpenRows, reconcileBrand } = require('../src/core/migrate.js');
+const { detectLayout, parseDueMonth, mapYomiRow, inferKind, selectOpenRows, reconcileBrand } = require('../src/core/migrate.js');
 
 const C = { ブランド: 'Yunth', 仕入先コード: 'S-IM', タブ: 'Yunth(IMINE)', 移行月: '2026/11' };
 const S = { ブランド: 'Straine', 仕入先コード: 'S-RL', タブ: 'Straine(ローランド)', 移行月: '2026/11' };
@@ -121,4 +121,35 @@ test('migrate: 一部入荷済みの行は移行時点の入荷実績を1行持�
   const m = mapYomiRow(row, fx.imine.header, C);
   assert.strictEqual(m.openingReceipt.実績数, 100000);
   assert.strictEqual(mapYomiRow(fx.imine.rows[0], fx.imine.header, C).openingReceipt, null);
+});
+
+test('migrate: 種別が書いてある行は今の読み方', () => {
+  assert.deepStrictEqual(inferKind('販促品', 'シャントリ サシェ', '', 'Straine(ローランド)'), { 種別: '販促物', 推定: false });
+  assert.deepStrictEqual(inferKind('Yunth 商品原価', 'Yunth 生ビタミンC美白美容液', '', 'Yunth(TOA)'), { 種別: '商品', 推定: false });
+  assert.deepStrictEqual(inferKind('商品', 'コラーゲンマスク\n開発費用', '', 'Yunth(IMINE)'), { 種別: '開発費', 推定: false });
+  assert.deepStrictEqual(inferKind('開発費', 'Boost MAX', '', 'Yunth(Mtimes) '), { 種別: '開発費', 推定: false });
+  assert.deepStrictEqual(inferKind('商品', 'Yunth Boost MAX\n金型代', '', 'Yunth(Mtimes) '), { 種別: '金型', 推定: false });
+});
+test('migrate: 種別が空なら言葉とタブで推定する', () => {
+  assert.deepStrictEqual(inferKind('', 'SHOWER DRYER', '', 'Brighte(Mtimes) '), { 種別: '商品', 推定: true });
+  assert.deepStrictEqual(inferKind('', 'ヘアアイロン Proシリーズ\nデザイン費用', '', 'Brighte(Mtimes) '), { 種別: '開発費', 推定: true });
+  assert.deepStrictEqual(inferKind('', '新美顔器', '設計費（デザイン）', 'Yunth(Mtimes) '), { 種別: '開発費', 推定: true });
+  assert.deepStrictEqual(inferKind('', 'ポインター 金型代', '', 'Brighte(Mtimes) '), { 種別: '金型', 推定: true });
+  assert.deepStrictEqual(inferKind('', 'ノベルティ', '', 'Yunth(販促物)   '), { 種別: '販促物', 推定: true });
+  assert.deepStrictEqual(inferKind('その他', 'ノベルティ', '', 'Brighte(TOA)'), { 種別: '商品', 推定: true });
+});
+test('migrate: 推定した種別は警告に出る', () => {
+  const m = mapYomiRow(fx.mtimes.rows[1], fx.mtimes.header, { ...C, ブランド: 'Brighte', 仕入先コード: 'S-MTM', タブ: 'Brighte(Mtimes) ' });
+  assert.strictEqual(m.line.種別, '商品');
+  assert.ok(m.warnings.includes('種別を推定: 商品'));
+  assert.ok(!m.warnings.includes('種別不明'));
+});
+test('migrate: キャンセルは取消、キャンセル費用・キャンセル料は取消でない', () => {
+  assert.strictEqual(mapYomiRow(fx.toa.rows[9], fx.toa.header, { ...C, タブ: 'Yunth(TOA)' }).line.状態, '取消');
+  const h = { ...C, ブランド: 'Brighte', 仕入先コード: 'S-HIE', タブ: 'Brighte(Hiee) ' };
+  assert.strictEqual(mapYomiRow(fx.hiee.rows[1], fx.hiee.header, h).line.状態, '発注中');
+  const row = fx.hiee.rows[1].slice(); row[3] = 'ELEKI COMB'; row[22] = 'キャンセル料';
+  assert.strictEqual(mapYomiRow(row, fx.hiee.header, h).line.状態, '発注中');
+  row[22] = 'キャンセル不可';
+  assert.strictEqual(mapYomiRow(row, fx.hiee.header, h).line.状態, '発注中');
 });
