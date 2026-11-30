@@ -25,4 +25,6 @@ test('gas: moduleなしの単一スコープで全ファイルが読み込め、
   // edits.js が orders.js の関数（Node では require）を単一スコープでも使えること
   assert.strictEqual(vm.runInContext("assignInputRangeIds([{発注ID:'',明細ID:'',ブランド:'Yunth',仕入先コード:'S0',発注日:new Date(2026,10,1),稟議AP:'',品名:'VA'}], 0, 1, []).orders[0].発注ID", ctx), 'PO-2611-001');
   assert.strictEqual(vm.runInContext("typeof setupLedger + typeof renderViews + typeof importNxFile + typeof migrateBrand", ctx), 'functionfunctionfunctionfunction');
+  assert.strictEqual(vm.runInContext("parseDueMonth('2026/05/01\\n2026/6', null, '2026/11')", ctx), '2026/06');
+  assert.strictEqual(vm.runInContext("typeof planTab + typeof reconcileSummary", ctx), 'functionfunction');
 });

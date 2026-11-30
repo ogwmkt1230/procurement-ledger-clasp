@@ -48,3 +48,13 @@
 - 会計区分 follow-up: Ruling: setupLedger appends headers missing at the right of an existing sheet when row 1 matches the definition's leading headers and the cells to fill are blank; any other difference still stops setup (the message now lists the defined headers) — a schema change that appends a column can be merged before the live sheet is touched, and one 初期設定 run writes the header (種別マスタ C1 仕入先コード) — cost if wrong: none for existing sheets (only blank cells are written)
 - 会計区分 follow-up: minor (deferred): editing 種別マスタ does not recompute 会計区分 of lines already entered — it is computed only when a 発注明細入力 row is edited; re-select the 種別 of the affected rows to recompute (no bulk recompute menu)
 - 会計区分 follow-up: minor (deferred): 種別マスタ.仕入先コード has no dropdown or check against 仕入先マスタ — a mistyped code silently falls back to the row with a blank 仕入先コード
+- Migration rules (2026-11-30): Ruling: 個人/他のタブは移さない／未納品列なしのタブは納期月 ≥ 移行月の行だけ移し数量は数量列を使う／発注数 10 未満は納期で決める／種別が空なら言葉とタブで推定する（「Task 10: … else 要確認」を置き換える）／キャンセルは取消（費用・料・不可は除く）／発注数・未納品が数値でなくても、納期が先・読めない・未納品だけある行はログに出す／照合の行に移さなかった未納品と未納品列なしの数量を出す — 旧ヨミ表の実データの書き方が揺れていて、1つの規則では完了済みの行を移したり未完了を落としたりするため — cost if wrong: 完了済みの行が台帳に残る、または未完了の発注が移らず、切替後に発注残が合わなくなる（照合の差とログで検知できる）
+- Migration rules (2026-11-30): Ruling: 納期は Date・複数行・年なし・`YYYY.M`・全角「／」・`YY/M`（YY 20–39、例 '26/3' → 2026/03、TOA/JOC/セルソース/Brighte(販促物) の実データにある）を読む（1行だけの「2027.4」は数値のセルになり、読めないとログに出る） — 実データの表記ゆれに合わせるため — cost if wrong: 納期が読めず移行ログの確認行が増える
+- Migration rules (2026-11-30): Ruling: 年なしの発注日は移行月より後にならない年、送金日は移行月の10か月前〜1か月後の年とする（送金の欄には予定も書かれるため）／年つきの送金の行（`2026/12/04送金：…`）も読む — 年が書かれていないため推定が要る — cost if wrong: 支払の年が1年ずれる
+- Migration rules (2026-11-30): Ruling: 移行日より後の送金は支払の予定日に入れ送金日は空にする（まことさんの選択） — 未来の送金は実績ではなく予定のため — cost if wrong: 予定の支払が送金済みとして扱われる
+- Migration rules (2026-11-30): Ruling: 移行日は実行した日（Asia/Tokyo）、移行月はその月とする — 実行日基準で「送金済み」と未来を分けるため — cost if wrong: 実行日が想定とずれると送金済み/予定の分け方がずれる
+- Migration rules (2026-11-30): Ruling: 取消の行で未納品が数値でない（空欄など）ものは「移さず: 取消」とログに出す（未納品が数値で 0 以下なら黙って落とす） — spec §2 の「黙って落とさない」を優先するため — cost if wrong: 取消の行のログが増える
+- Migration rules (2026-11-30): Ruling: 発注日のない年なしの納期は移行月の8か月前〜3か月後の年で読み、推定した年はログに元の文字を出す（まことさんの選択 2026-11-30） — 年が書かれておらず、発注日からも決められないため — cost if wrong: 納期の年が1年ずれ、移す行・移さない行が入れ替わる（ログの元の文字で気づける）
+- Migration rules (2026-11-30): Ruling: 年が 2000〜2099 でない日付・数値の納期は読めない扱いにし、ログには日付なら YYYY/MM/DD で出す — 1900 年代の日付や桁違いの数値は入力ミスで、そのまま使うと納期月が壊れるため — cost if wrong: 納期が読めない行のログが増える
+- Migration rules (2026-11-30): Ruling: 1行の中に年つきの年月が複数あるときは最後のものを採る（`2027/1〜2027/3` → 2027/03） — 複数行のときも下の行を採る規則と合わせ、期間は終わりの月を納期とするため — cost if wrong: 納期月が早く読まれ、納期経過で移さない行が出る
+- Migration rules (2026-11-30): Ruling: 管理No.の見出し行がないタブは、移行ログに「見出し行（管理No.）なし（移さず）」と出す — 黙って飛ばすと移し忘れに気づけないため — cost if wrong: 見出しのないタブのログが増える

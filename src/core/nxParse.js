@@ -174,4 +174,4 @@ function parseNxSheet(values, origin) {
   return { shipments: shipments, shipLines: shipLines, warnings: warnings };
 }
 
-if (typeof module !== 'undefined') module.exports = { parseNxSheet: parseNxSheet, parseItemText: parseItemText, parseLooseDate: parseLooseDate, parseStatusMemos: parseStatusMemos };
+if (typeof module !== 'undefined') module.exports = { parseNxSheet: parseNxSheet, parseItemText: parseItemText, parseLooseDate: parseLooseDate, z2h_: z2h_, parseStatusMemos: parseStatusMemos };
