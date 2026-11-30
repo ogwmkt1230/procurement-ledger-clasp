@@ -198,4 +198,41 @@ function reconcileBrand(oldTotal, ledgerTotal) {
   return { ok: diff === 0, diff: diff };
 }
 
-if (typeof module !== 'undefined') module.exports = { alreadyMigrated: alreadyMigrated, detectLayout: detectLayout, parseDueMonth: parseDueMonth, windowDate_: windowDate_, parseRemittances_: parseRemittances_, mapYomiRow: mapYomiRow, inferKind: inferKind, isCancelled_: isCancelled_, selectOpenRows: selectOpenRows, reconcileBrand: reconcileBrand };
+function planTab(rows, headerRow, ctx) {
+  var layout = detectLayout(headerRow);
+  var totals = { oldUnreceived: 0, skippedUnreceived: 0, fromNoPending: 0, expected: 0 };
+  if (layout === 'personal') {
+    var ci = findCol_(headerRow, ['内容']), n = 0;
+    rows.forEach(function (r) { if (ci >= 0 && String(r[ci] === null || r[ci] === undefined ? '' : r[ci]).trim() !== '') n++; });
+    return { layout: layout, open: [], logs: [['（対象外）', '個人/他 ' + n + ' 行（移さず）']], totals: totals };
+  }
+  var mapped = rows.map(function (r) { return mapYomiRow(r, headerRow, ctx); });
+  var logs = [], named = 0, skipped = 0;
+  mapped.forEach(function (m) {
+    if (!m.line.品名) return;
+    named++;
+    var label = (m.manageNo === '' || m.manageNo === null || m.manageNo === undefined ? '' : 'No.' + m.manageNo + ' ') + String(m.line.品名).replace(/\s*[\r\n]+\s*/g, ' ');
+    if (m.decision === 'skip') { skipped++; logs.push([label, m.reason]); }
+    else if (m.decision === 'migrate') m.warnings.forEach(function (w) { logs.push([label, w]); });
+    if (m.layout !== 'nopending') {
+      var u = Math.max(0, m.unreceived);
+      totals.oldUnreceived += u;
+      if (m.decision !== 'migrate') totals.skippedUnreceived += u;
+    }
+    if (m.decision === 'migrate') {
+      totals.expected += m.expected;
+      if (m.layout === 'nopending' && typeof m.line.数量 === 'number') totals.fromNoPending += m.line.数量;
+    }
+  });
+  var open = selectOpenRows(mapped);
+  logs.push(['（集計）', '移した ' + open.length + ' 行／移さず ' + (named - open.length) + ' 行（うちログに出した ' + skipped + ' 行）']);
+  return { layout: layout, open: open, logs: logs, totals: totals };
+}
+
+function reconcileSummary(totals, ledgerRemaining) {
+  var r = reconcileBrand(totals.expected, ledgerRemaining);
+  var text = '旧未納品 ' + totals.oldUnreceived + '（移さず ' + totals.skippedUnreceived + '）／未納品列なしのタブから ' + totals.fromNoPending + '／台帳発注残 ' + ledgerRemaining + (r.ok ? ' 一致' : ' 差 ' + r.diff);
+  return { ok: r.ok, diff: r.diff, text: text };
+}
+
+if (typeof module !== 'undefined') module.exports = { alreadyMigrated: alreadyMigrated, detectLayout: detectLayout, parseDueMonth: parseDueMonth, windowDate_: windowDate_, parseRemittances_: parseRemittances_, mapYomiRow: mapYomiRow, inferKind: inferKind, isCancelled_: isCancelled_, selectOpenRows: selectOpenRows, reconcileBrand: reconcileBrand, planTab: planTab, reconcileSummary: reconcileSummary };

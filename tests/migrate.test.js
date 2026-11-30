@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fx = require('./fixtures/yomi-samples.json');
-const { detectLayout, parseDueMonth, windowDate_, isCancelled_, mapYomiRow, inferKind, selectOpenRows, reconcileBrand } = require('../src/core/migrate.js');
+const { detectLayout, parseDueMonth, windowDate_, isCancelled_, mapYomiRow, inferKind, selectOpenRows, reconcileBrand, planTab, reconcileSummary } = require('../src/core/migrate.js');
 
 const C = { ブランド: 'Yunth', 仕入先コード: 'S-IM', タブ: 'Yunth(IMINE)', 移行月: '2026/11' };
 const S = { ブランド: 'Straine', 仕入先コード: 'S-RL', タブ: 'Straine(ローランド)', 移行月: '2026/11' };
@@ -222,4 +222,41 @@ test('migrate: 送金日が読めない送金行は残して確認を出す', ()
 test('migrate: 取消の判定は欄をまたがない', () => {
   assert.strictEqual(isCancelled_('英語版\nキャンセル', '費用は別途', ''), true);
   assert.strictEqual(isCancelled_('ELEKI COMB\nキャンセル費用', '', ''), false);
+});
+
+test('migrate: 未納品列なしのタブをまとめる', () => {
+  const p = planTab(fx.straine.rows, fx.straine.header, S);
+  assert.strictEqual(p.layout, 'nopending');
+  assert.deepStrictEqual(p.open.map(m => m.line.品名), ['SOFT STRAIGHT SHAMPOO & TREATMENT']);
+  assert.deepStrictEqual(p.logs, [
+    ['No.1 シャントリ サシェ', '移さず: 取消'],
+    ['No.19 シャンプー 本体', '移さず: 納期経過（2026/01）'],
+    ['No.55 SOFT STRAIGHT SHAMPOO & TREATMENT', '確認: 未納品列なし。数量列の全量を発注残にした'],
+    ['No.24 シャンプー 本体（硬毛）', '移さず: 納期経過（2026/03）'],
+    ['No.57 ストレイン詰め替えパウチの不良における損害賠償金', '移さず: 納期が読めない（空欄）'],
+    ['No.58 シャンプー 詰替', '移さず: 納期が読めない（未定）'],
+    ['（集計）', '移した 1 行／移さず 5 行（うちログに出した 5 行）'],
+  ]);
+  assert.deepStrictEqual(p.totals, { oldUnreceived: 0, skippedUnreceived: 0, fromNoPending: 11000, expected: 11000 });
+});
+test('migrate: 未納品列のあるタブの集計', () => {
+  const p = planTab(fx.toa.rows, fx.toa.header, T);
+  assert.deepStrictEqual(p.open.map(m => m.manageNo), ['118', '22', '70']);
+  assert.deepStrictEqual(p.logs[p.logs.length - 1], ['（集計）', '移した 3 行／移さず 9 行（うちログに出した 5 行）']);
+  assert.deepStrictEqual(p.totals, { oldUnreceived: 280502, skippedUnreceived: 100501, fromNoPending: 0, expected: 180001 });
+});
+test('migrate: 同じ管理No.の分納の行は行ごとに納期で決める', () => {
+  const a = fx.straine.rows[1].slice(), b = fx.straine.rows[1].slice(); b[9] = '2026/12';
+  assert.deepStrictEqual(planTab([a, b], fx.straine.header, S).open.map(m => m.line.納期予定月), ['2026/12']);
+});
+test('migrate: 個人/他のタブは移さず1行だけログに出す', () => {
+  const p = planTab(fx.personal.rows, fx.personal.header, { ...C, 仕入先コード: '', タブ: 'Yunth(個人/他)' });
+  assert.deepStrictEqual([p.layout, p.open, p.logs], ['personal', [], [['（対象外）', '個人/他 2 行（移さず）']]]);
+  assert.deepStrictEqual(p.totals, { oldUnreceived: 0, skippedUnreceived: 0, fromNoPending: 0, expected: 0 });
+});
+test('migrate: 照合の行', () => {
+  assert.deepStrictEqual(reconcileSummary({ oldUnreceived: 280502, skippedUnreceived: 100501, fromNoPending: 11000, expected: 191001 }, 191001),
+    { ok: true, diff: 0, text: '旧未納品 280502（移さず 100501）／未納品列なしのタブから 11000／台帳発注残 191001 一致' });
+  assert.deepStrictEqual(reconcileSummary({ oldUnreceived: 4784, skippedUnreceived: 0, fromNoPending: 0, expected: 4784 }, 4700),
+    { ok: false, diff: 84, text: '旧未納品 4784（移さず 0）／未納品列なしのタブから 0／台帳発注残 4700 差 84' });
 });
