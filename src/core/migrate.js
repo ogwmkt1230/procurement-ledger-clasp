@@ -54,10 +54,15 @@ function windowDate_(cell, cutoverYm, monthsBefore, monthsAfter) {
   if (/^\d{4}\/\d{1,2}\/\d{1,2}/.test(s)) return parseLooseDate(s);
   var m = s.match(/^(\d{1,2})\/(\d{1,2})(?!\d)/);
   if (!m) return null;
+  var mo = +m[1], dd = +m[2];
+  if (mo < 1 || mo > 12 || dd < 1 || dd > 31) return null;
   var cy = +String(cutoverYm).slice(0, 4), cm = +String(cutoverYm).slice(5, 7), cut = cy * 12 + cm - 1;
   for (var y = cy - 1; y <= cy + 1; y++) {
-    var idx = y * 12 + (+m[1]) - 1;
-    if (idx >= cut - monthsBefore && idx <= cut + monthsAfter) return new Date(y, +m[1] - 1, +m[2]);
+    var idx = y * 12 + mo - 1;
+    if (idx >= cut - monthsBefore && idx <= cut + monthsAfter) {
+      var d = new Date(y, mo - 1, dd);
+      return d.getMonth() === mo - 1 && d.getDate() === dd ? d : null;
+    }
   }
   return null;
 }
@@ -67,7 +72,7 @@ function inferKind(kindCell, name, content, tab) {
   var cell = String(kindCell || ''), nm = String(name || ''), ct = String(content || '');
   if (cell.trim()) {
     if (/金型/.test(cell + ' ' + nm + ' ' + ct)) return { 種別: '金型', 推定: false };
-    if (/開発/.test(cell + nm + ct)) return { 種別: '開発費', 推定: false };
+    if (/開発/.test([cell, nm, ct].join('\n'))) return { 種別: '開発費', 推定: false };
     if (/販促/.test(cell)) return { 種別: '販促物', 推定: false };
     if (/資材/.test(cell)) return { 種別: '資材', 推定: false };
     if (/商品/.test(cell)) return { 種別: '商品', 推定: false };
@@ -97,7 +102,24 @@ function parseRemittances_(text, ctx, kind) {
   return out;
 }
 
-/** 旧ヨミ表の1行 → 明細・支払・警告。列は見出し名で引く。 */
+/** 管理No.：数字だけなら先頭の 0 を落とす。 */
+function manageNo_(cell) {
+  var t = String(cell === null || cell === undefined ? '' : cell).trim();
+  return /^\d+$/.test(t) ? t.replace(/^0+(?=\d)/, '') : t;
+}
+
+/** 納期だけで決める（未納品列なしの形と、発注数10未満の費用の行で共用）。 */
+function decideByDue_(dueYm, dueCell, cutoverYm) {
+  if (!dueYm) {
+    var shown = String(dueCell === null || dueCell === undefined ? '' : dueCell).trim() === '' ? '空欄'
+      : String(dueCell).replace(/\r?\n/g, '／').slice(0, 20);
+    return { decision: 'skip', reason: '移さず: 納期が読めない（' + shown + '）' };
+  }
+  if (dueYm < cutoverYm) return { decision: 'skip', reason: '移さず: 納期経過（' + dueYm + '）' };
+  return { decision: 'migrate', reason: '' };
+}
+
+/** 旧ヨミ表の1行 → 明細・支払・警告・判定（migrate / skip / silent）。列は見出し名で引く。 */
 function mapYomiRow(row, headerRow, ctx) {
   if (!/^\d{4}\/\d{2}$/.test(String(ctx.移行月 || ''))) throw new Error('移行月（YYYY/MM）が必要');
   var layout = detectLayout(headerRow), warnings = [];
@@ -108,8 +130,7 @@ function mapYomiRow(row, headerRow, ctx) {
   if (!ap) ap = row.map(String).join(' ').match(/AP\d+/);
   var kind = inferKind(String(get(['種別']) || ''), name, content, ctx.タブ);
   if (kind.推定) warnings.push('種別を推定: ' + kind.種別);
-  var qty = layout === 'nopending' ? '' : numOrBlank_(get(['発注数']));
-  if (layout === 'nopending') warnings.push('発注数なし：注文書から復元が必要');
+  var qty = numOrBlank_(get(layout === 'nopending' ? ['数量'] : ['発注数']));
   var price, currency = '円';
   if (layout === 'overseas') {
     var totalJpy = numOrBlank_(get(['合計金額（円）H欄×レート', '合計金額（円）', '合計金額']));
@@ -117,25 +138,55 @@ function mapYomiRow(row, headerRow, ctx) {
     warnings.push('外貨単価は合計金額から逆算');
   } else price = numOrBlank_(get(['単価']));
   var cancelled = isCancelled_(name, content, String(get(['メモ']) || ''));
+  var no = manageNo_(get(['管理　No.']));
+  var dueCell = get(['納期（予定）', '納期']);
   var line = { ブランド: ctx.ブランド, 仕入先コード: ctx.仕入先コード, 発注日: orderDate || '',
     稟議AP: ap ? ap[0] : '', 通貨: currency, 換算レート: '', 種別: kind.種別, 商品コード: '', 品名: name || content.split('\n')[0],
-    単価: price, 数量: qty, 納期予定月: parseDueMonth(get(['納期（予定）', '納期']), orderDate, ctx.移行月),
-    状態: cancelled ? '取消' : '発注中', メモ: '移行: 管理No.' + String(get(['管理　No.']) || '').trim() };
+    単価: price, 数量: qty, 納期予定月: parseDueMonth(dueCell, orderDate, ctx.移行月),
+    状態: cancelled ? '取消' : '発注中', メモ: '移行: 管理No.' + no };
   var payments = parseRemittances_(get(['支払い前金']), ctx, '前金')
     .concat(parseRemittances_(get(['支払い中間金']), ctx, '中間金'))
     .concat(parseRemittances_(get(['支払い後金']), ctx, '後金'));
-  var unreceived = layout === 'nopending' ? '' : numOrBlank_(get(['未納品']));
+  payments.forEach(function (p) {
+    if (p.予定日 === '' && p.送金日 === '') warnings.push('確認: 送金日が読めない（' + p.区分 + '）');
+  });
+  var unr = layout === 'nopending' ? '' : numOrBlank_(get(['未納品']));
+  var unreceived = unr === '' ? 0 : unr;
   var opening = null;
-  if (qty !== '' && unreceived !== '' && qty - unreceived > 0) opening = { 実績数: qty - unreceived, 入荷日: '', 確認者: '移行時点の入荷済' };
-  return { line: line, payments: payments, warnings: warnings, unreceived: unreceived === '' ? 0 : unreceived, layout: layout, openingReceipt: opening };
+  if (layout !== 'nopending' && qty !== '' && unr !== '' && qty - unr > 0) opening = { 実績数: qty - unr, 入荷日: '', 確認者: '移行時点の入荷済' };
+
+  var due = line.納期予定月, cut = ctx.移行月, d = { decision: 'silent', reason: '' }, expected = 0;
+  if (!line.品名 || layout === 'personal') {
+    d = { decision: 'silent', reason: '' };
+  } else if (layout === 'nopending') {
+    d = cancelled ? { decision: 'skip', reason: '移さず: 取消' } : decideByDue_(due, dueCell, cut);
+    if (d.decision === 'migrate') {
+      warnings.push('確認: 未納品列なし。数量列の全量を発注残にした');
+      expected = qty === '' ? 0 : qty;
+    }
+  } else if (cancelled) {
+    d = unreceived > 0 ? { decision: 'skip', reason: '移さず: 取消' } : d;
+  } else if (qty === '' || unr === '') {
+    if (unreceived > 0) d = { decision: 'skip', reason: '確認: 発注数が数値でない・未納品あり（移さず）' };
+    else if (!due) d = { decision: 'skip', reason: '確認: 発注数か未納品が数値でない、納期も読めない（移さず）' };
+    else if (due >= cut) d = { decision: 'skip', reason: '確認: 発注数か未納品が数値でない（移さず）' };
+  } else if (unr <= 0) {
+    d = { decision: 'silent', reason: '' };
+  } else if (qty < 10) {
+    d = decideByDue_(due, dueCell, cut);
+    if (d.decision === 'migrate') expected = unr;
+  } else {
+    d = { decision: 'migrate', reason: '' };
+    expected = unr;
+    if (!due) warnings.push('確認: 納期が読めない');
+    else if (due < cut) warnings.push('確認: 納期経過・未納品あり');
+  }
+  return { line: line, payments: payments, warnings: warnings, unreceived: unreceived, layout: layout, openingReceipt: opening,
+    decision: d.decision, reason: d.reason, expected: d.decision === 'migrate' ? expected : 0, manageNo: no };
 }
 
 function selectOpenRows(mapped) {
-  return mapped.filter(function (m) {
-    if (m.line.状態 === '取消') return false;
-    if (m.layout === 'nopending') return !!(m.line.品名);
-    return m.unreceived > 0;
-  });
+  return mapped.filter(function (m) { return m.decision === 'migrate'; });
 }
 
 function alreadyMigrated(inputRows, brand) {

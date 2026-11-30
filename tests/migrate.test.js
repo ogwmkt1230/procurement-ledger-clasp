@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fx = require('./fixtures/yomi-samples.json');
-const { detectLayout, parseDueMonth, mapYomiRow, inferKind, selectOpenRows, reconcileBrand } = require('../src/core/migrate.js');
+const { detectLayout, parseDueMonth, windowDate_, isCancelled_, mapYomiRow, inferKind, selectOpenRows, reconcileBrand } = require('../src/core/migrate.js');
 
 const C = { ブランド: 'Yunth', 仕入先コード: 'S-IM', タブ: 'Yunth(IMINE)', 移行月: '2026/11' };
 const S = { ブランド: 'Straine', 仕入先コード: 'S-RL', タブ: 'Straine(ローランド)', 移行月: '2026/11' };
@@ -87,6 +87,7 @@ test('migrate: IMINE VA行', () => {
   assert.strictEqual(m.payments[0].送金日.getMonth(), 10);
   assert.strictEqual(m.payments[0].送金日.getDate(), 4);
   assert.strictEqual(m.unreceived, 150000);
+  assert.strictEqual(m.decision, 'migrate');
 });
 test('migrate: 開発費行は種別が開発費', () => {
   assert.strictEqual(mapYomiRow(fx.imine.rows[1], fx.imine.header, C).line.種別, '開発費');
@@ -98,19 +99,6 @@ test('migrate: 発注数のない古い行は未完了でない', () => {
 test('migrate: 納品済の行は落ち、未納品の行は残る', () => {
   const m = fx.imine.rows.map(r => mapYomiRow(r, fx.imine.header, C));
   assert.deepStrictEqual(selectOpenRows(m).map(x => x.line.数量), [150000]);
-});
-test('migrate: 内容に「発注取消」の行は取消扱いで落ちる', () => {
-  const m = mapYomiRow(fx.straine.rows[0], fx.straine.header, S);
-  assert.strictEqual(m.line.状態, '取消');
-  assert.strictEqual(selectOpenRows([m]).length, 0);
-});
-test('migrate: Straineは数量空で警告、落とさない', () => {
-  const row = fx.straine.rows[0].slice(); row[7] = 'STPA シャントリ サシェ（7日間セット用）';
-  const m = mapYomiRow(row, fx.straine.header, S);
-  assert.strictEqual(m.line.数量, '');
-  assert.ok(m.warnings.includes('発注数なし：注文書から復元が必要'));
-  assert.strictEqual(m.line.種別, '販促物');
-  assert.strictEqual(selectOpenRows([m]).length, 1);
 });
 test('migrate: 照合', () => {
   assert.deepStrictEqual(reconcileBrand(4784, 4784), { ok: true, diff: 0 });
@@ -152,4 +140,86 @@ test('migrate: キャンセルは取消、キャンセル費用・キャンセ�
   assert.strictEqual(mapYomiRow(row, fx.hiee.header, h).line.状態, '発注中');
   row[22] = 'キャンセル不可';
   assert.strictEqual(mapYomiRow(row, fx.hiee.header, h).line.状態, '発注中');
+});
+
+const pick = m => [m.decision, m.reason];   // C・S・T は Task 1 で定義済み
+
+test('migrate: 未納品列なしのタブは納期で決める', () => {
+  const r = i => mapYomiRow(fx.straine.rows[i], fx.straine.header, S);
+  assert.deepStrictEqual(pick(r(0)), ['skip', '移さず: 取消']);
+  assert.strictEqual(r(0).line.状態, '取消');
+  assert.deepStrictEqual(pick(r(1)), ['skip', '移さず: 納期経過（2026/01）']);
+  assert.deepStrictEqual(pick(r(3)), ['skip', '移さず: 納期経過（2026/03）']);
+  assert.deepStrictEqual(pick(r(4)), ['skip', '移さず: 納期が読めない（空欄）']);
+  assert.deepStrictEqual(pick(r(5)), ['silent', '']);
+  assert.deepStrictEqual(pick(r(6)), ['skip', '移さず: 納期が読めない（未定）']);
+  const m = r(2);
+  assert.deepStrictEqual(pick(m), ['migrate', '']);
+  assert.deepStrictEqual([m.line.数量, m.line.単価, m.line.納期予定月, m.expected, m.manageNo], [11000, 897, '2027/01', 11000, '55']);
+  assert.strictEqual(m.openingReceipt, null);
+  assert.ok(m.warnings.includes('確認: 未納品列なし。数量列の全量を発注残にした'));
+  assert.deepStrictEqual(selectOpenRows([0, 1, 2, 3, 4, 5, 6].map(r)).map(x => x.manageNo), ['55']);
+});
+test('migrate: 移行月と同じ月の納期は移す（年なしの「11/26」）', () => {
+  const m = mapYomiRow(fx.marushin.rows[1], fx.marushin.header, { ...C, タブ: 'Yunth(丸信)' });
+  assert.deepStrictEqual([m.decision, m.line.数量, m.line.納期予定月, m.openingReceipt], ['migrate', 1, '2026/11', null]);
+  assert.strictEqual(mapYomiRow(fx.marushin.rows[0], fx.marushin.header, { ...C, タブ: 'Yunth(丸信)' }).reason, '移さず: 納期経過（2024/05）');
+});
+test('migrate: 発注数10未満の行（費用）は納期で決める', () => {
+  const r = i => mapYomiRow(fx.toa.rows[i], fx.toa.header, T);
+  assert.deepStrictEqual(pick(r(2)), ['skip', '移さず: 納期経過（2026/03）']);
+  assert.deepStrictEqual([r(3).decision, r(3).line.数量, r(3).expected, r(3).openingReceipt], ['migrate', 1, 1, null]);
+  assert.deepStrictEqual(pick(r(4)), ['silent', '']);
+  const h = { ...C, ブランド: 'Brighte', 仕入先コード: 'S-HIE', タブ: 'Brighte(Hiee) ' };
+  assert.deepStrictEqual(pick(mapYomiRow(fx.hiee.rows[1], fx.hiee.header, h)), ['skip', '移さず: 納期が読めない（空欄）']);
+  const d = mapYomiRow(fx.mtimes.rows[2], fx.mtimes.header, { ...h, 仕入先コード: 'S-MTM', タブ: 'Brighte(Mtimes) ' });
+  assert.deepStrictEqual([d.decision, d.line.種別, d.line.数量, d.line.単価], ['migrate', '開発費', 1, 1404000]);
+});
+test('migrate: 未納品が残る行は移し、納期経過なら確認を出す', () => {
+  const m = mapYomiRow(fx.toa.rows[5], fx.toa.header, T);
+  assert.deepStrictEqual([m.decision, m.expected], ['migrate', 100000]);
+  assert.ok(m.warnings.includes('確認: 納期経過・未納品あり'));
+  const n = mapYomiRow(fx.toa.rows[11], fx.toa.header, T);
+  assert.deepStrictEqual([n.decision, n.expected, n.openingReceipt.実績数], ['migrate', 80000, 100000]);
+  assert.ok(!n.warnings.some(w => w.startsWith('確認: 納期')));
+  const u = fx.toa.rows[11].slice(); u[12] = '';   // 発注数 10 以上は、納期が読めなくても移す（費用の行とは逆）
+  const k = mapYomiRow(u, fx.toa.header, T);
+  assert.deepStrictEqual([k.decision, k.expected], ['migrate', 80000]);
+  assert.ok(k.warnings.includes('確認: 納期が読めない'));
+});
+test('migrate: 発注数・未納品が数値でない行は移さず、拾うべきものだけ確認に出す', () => {
+  const r = i => pick(mapYomiRow(fx.toa.rows[i], fx.toa.header, T));
+  assert.deepStrictEqual(r(6), ['skip', '確認: 発注数か未納品が数値でない（移さず）']);
+  assert.deepStrictEqual(r(7), ['skip', '確認: 発注数か未納品が数値でない、納期も読めない（移さず）']);
+  assert.deepStrictEqual(r(8), ['skip', '確認: 発注数が数値でない・未納品あり（移さず）']);
+  assert.deepStrictEqual(r(0), ['silent', '']);
+  assert.deepStrictEqual(r(10), ['silent', '']);
+});
+test('migrate: キャンセルの行は移さない。未納品がなければ黙って飛ばす', () => {
+  assert.deepStrictEqual(pick(mapYomiRow(fx.toa.rows[9], fx.toa.header, T)), ['skip', '移さず: 取消']);
+  const z = fx.toa.rows[9].slice(); z[11] = '0';
+  assert.deepStrictEqual(pick(mapYomiRow(z, fx.toa.header, T)), ['silent', '']);
+});
+test('migrate: 日付・数値のセル（getValues の形）でも同じ判定', () => {
+  const row = fx.toa.rows[5].slice();
+  row[9] = 100000; row[11] = 100000; row[12] = new Date(2025, 9, 1); row[13] = new Date(2025, 8, 10);
+  const m = mapYomiRow(row, fx.toa.header, T);
+  assert.deepStrictEqual([m.decision, m.expected, m.line.納期予定月], ['migrate', 100000, '2025/10']);
+  assert.ok(m.warnings.includes('確認: 納期経過・未納品あり'));
+});
+test('migrate: 年なしの日付は月日が正しいときだけ読む', () => {
+  assert.strictEqual(windowDate_('13/5', '2026/11', 10, 1), null);
+  assert.strictEqual(windowDate_('2/30', '2026/11', 10, 1), null);
+  assert.deepStrictEqual(ymd(windowDate_('2/28', '2026/11', 10, 1)), [2026, 2, 28]);
+});
+test('migrate: 送金日が読めない送金行は残して確認を出す', () => {
+  const row = fx.imine.rows[0].slice(); row[14] = '13/5送金：1,000箱';
+  const m = mapYomiRow(row, fx.imine.header, C);
+  assert.strictEqual(m.payments[0].送金日, '');
+  assert.strictEqual(m.payments[0].予定日, '');
+  assert.ok(m.warnings.includes('確認: 送金日が読めない（前金 1,000箱）'));
+});
+test('migrate: 取消の判定は欄をまたがない', () => {
+  assert.strictEqual(isCancelled_('英語版\nキャンセル', '費用は別途', ''), true);
+  assert.strictEqual(isCancelled_('ELEKI COMB\nキャンセル費用', '', ''), false);
 });
