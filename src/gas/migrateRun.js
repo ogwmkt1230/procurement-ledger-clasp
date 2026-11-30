@@ -28,7 +28,7 @@ function migrateBrand(spreadsheetId, brand) {
     if (SKIP_TABS_.test(tab)) return;
     var values = sh.getDataRange().getValues();
     var hi = values.findIndex(function (r) { return r.map(String).some(function (c) { return c.replace(/\s/g, '') === '管理No.'; }); });
-    if (hi < 0) return;
+    if (hi < 0) { logRows.push([tab, '', '見出し行（管理No.）なし（移さず）']); return; }
     var supCode = '';
     if (detectLayout(values[hi]) !== 'personal') {
       var sup = suppliers.find(function (s) { return s.仕入先名 && tab.indexOf(s.仕入先名) >= 0; });

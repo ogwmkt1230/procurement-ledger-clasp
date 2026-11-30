@@ -271,3 +271,43 @@ test('migrate: 納期の「YY/M」（年2けた/月）も読む', () => {
   assert.strictEqual(parseDueMonth('13/5', null, M), '');
   assert.strictEqual(parseDueMonth('12/25', null, M), '2026/12');
 });
+
+test('migrate: 取消の行は、未納品が数値でなければ黙らずにログに出す', () => {
+  const r = fx.toa.rows[6].slice();
+  r[7] = '容器のみ発注\n本発注する際、こちらキャンセルしてから行う'; r[9] = '100,000'; r[11] = '';
+  assert.deepStrictEqual(pick(mapYomiRow(r, fx.toa.header, T)), ['skip', '移さず: 取消']);
+  const z = fx.toa.rows[9].slice(); z[11] = '0';
+  assert.deepStrictEqual(pick(mapYomiRow(z, fx.toa.header, T)), ['silent', '']);
+});
+
+test('migrate: 発注日のない年なしの納期は、移行月の8か月前〜3か月後の年で読む', () => {
+  assert.strictEqual(parseDueMonth('6/4\n6/24', null, '2027/01'), '2026/06');
+  assert.strictEqual(parseDueMonth('6/4\n6/24', null, '2026/11'), '2026/06');
+  assert.strictEqual(parseDueMonth('1/20', null, '2026/12'), '2027/01');
+  assert.strictEqual(parseDueMonth('3/10', null, '2026/11'), '2026/03');
+  assert.strictEqual(parseDueMonth('2/10', null, '2026/11'), '2027/02');
+  assert.strictEqual(parseDueMonth('最短\n仮で1月中旬', new Date(2025, 9, 10), '2026/11'), '2026/01');
+  const r = fx.marushin.rows[1].slice(); r[9] = '6/4\n6/24';
+  assert.deepStrictEqual(pick(mapYomiRow(r, fx.marushin.header, { ...C, タブ: 'Yunth(丸信)', 移行月: '2027/01' })), ['skip', '移さず: 納期経過（2026/06 ← 6/4／6/24）']);
+  const m = mapYomiRow(fx.marushin.rows[1], fx.marushin.header, { ...C, タブ: 'Yunth(丸信)' });
+  assert.strictEqual(m.decision, 'migrate');
+  assert.ok(m.warnings.includes('確認: 納期の年を推定（11/26 → 2026/11）'));
+});
+
+test('migrate: 年が 2000〜2099 でない日付・数値の納期は読めない扱い', () => {
+  assert.strictEqual(parseDueMonth(20263, null, '2026/11'), '');
+  assert.strictEqual(parseDueMonth(new Date(1955, 5, 1), null, '2026/11'), '');
+  const h = { ...C, ブランド: 'Brighte', 仕入先コード: 'S-HIE', タブ: 'Brighte(Hiee) ' };
+  const r = fx.hiee.rows[1].slice(); r[17] = 20263;
+  assert.deepStrictEqual(pick(mapYomiRow(r, fx.hiee.header, h)), ['skip', '移さず: 納期が読めない（20263）']);
+});
+
+test('migrate: 1行の中では最後の年月を採る', () => {
+  assert.strictEqual(parseDueMonth('2027/1〜2027/3', null, '2026/11'), '2027/03');
+  assert.strictEqual(parseDueMonth('2026/05/01\n2026/6', null, '2026/11'), '2026/06');
+});
+
+test('migrate: ログの品名欄は管理No.がなければ品名だけ、改行は空白', () => {
+  const r = fx.straine.rows[1].slice(); r[1] = ''; r[3] = 'シャンプー\n本体';
+  assert.deepStrictEqual(planTab([r], fx.straine.header, S).logs[0], ['シャンプー 本体', '移さず: 納期経過（2026/01）']);
+});

@@ -26,24 +26,38 @@ function normDateText_(v) {
 }
 
 /** 納期のセル → 'YYYY/MM'。複数行は下の行から読む。読めなければ ''。 */
-function parseDueMonth(cell, orderDate, cutoverYm) {
+function parseDueMonth(cell, orderDate, cutoverYm, info) {
   if (cell === null || cell === undefined || cell === '') return '';
-  if (cell instanceof Date) return ymOf_(cell.getFullYear(), cell.getMonth() + 1);
-  if (typeof cell === 'number') {
-    var nd = parseLooseDate(cell);
-    return nd ? ymOf_(nd.getFullYear(), nd.getMonth() + 1) : '';
+  var dd = cell instanceof Date ? cell : (typeof cell === 'number' ? parseLooseDate(cell) : null);
+  if (cell instanceof Date || typeof cell === 'number') {
+    return dd && dd.getFullYear() >= 2000 && dd.getFullYear() <= 2099 ? ymOf_(dd.getFullYear(), dd.getMonth() + 1) : '';
   }
   var lines = normDateText_(cell).split(/\r?\n/);
   for (var i = lines.length - 1; i >= 0; i--) {
-    var line = lines[i], m = line.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})/);
-    if (m && +m[1] >= 2000 && +m[1] <= 2099 && +m[2] >= 1 && +m[2] <= 12) return ymOf_(+m[1], +m[2]);
+    var line = lines[i], m, found = '', re = /(\d{4})\s*[\/\-.年]\s*(\d{1,2})/g;
+    while ((m = re.exec(line)) !== null) {
+      if (+m[1] >= 2000 && +m[1] <= 2099 && +m[2] >= 1 && +m[2] <= 12) found = ymOf_(+m[1], +m[2]);
+    }
+    if (found) return found;
     m = line.match(/(?:^|[^\d])(\d{2})\s*\/\s*(\d{1,2})(?!\d)/);
     if (m && +m[1] >= 20 && +m[1] <= 39 && +m[2] >= 1 && +m[2] <= 12) return ymOf_(2000 + +m[1], +m[2]);
     m = line.match(/(?:^|[^\d])(\d{1,2})\s*(?:\/\s*\d{1,2}|月)/);
     if (m && +m[1] >= 1 && +m[1] <= 12) {
-      var mon = +m[1], y = orderDate ? orderDate.getFullYear() : +String(cutoverYm).slice(0, 4);
-      if (orderDate && y * 12 + mon < y * 12 + orderDate.getMonth() + 1) y++;
-      return ymOf_(y, mon);
+      var mon = +m[1], y;
+      if (orderDate) {
+        y = orderDate.getFullYear();
+        if (mon < orderDate.getMonth() + 1) y++;
+        return ymOf_(y, mon);
+      }
+      var cy = +String(cutoverYm).slice(0, 4), cut = cy * 12 + +String(cutoverYm).slice(5, 7) - 1;
+      for (y = cy - 1; y <= cy + 1; y++) {
+        var idx = y * 12 + mon - 1;
+        if (idx >= cut - 8 && idx <= cut + 3) {
+          if (info && typeof info === 'object') info.guessed = true;
+          return ymOf_(y, mon);
+        }
+      }
+      return '';
     }
   }
   return '';
@@ -111,13 +125,17 @@ function manageNo_(cell) {
 }
 
 /** 納期だけで決める（未納品列なしの形と、発注数10未満の費用の行で共用）。 */
-function decideByDue_(dueYm, dueCell, cutoverYm) {
+function dueShown_(dueCell) {
+  if (dueCell instanceof Date) return dueCell.getFullYear() + '/' + ('0' + (dueCell.getMonth() + 1)).slice(-2) + '/' + ('0' + dueCell.getDate()).slice(-2);
+  return String(dueCell === null || dueCell === undefined ? '' : dueCell).trim() === '' ? '空欄'
+    : String(dueCell).replace(/\r?\n/g, '／').slice(0, 20);
+}
+function decideByDue_(dueYm, dueCell, cutoverYm, guessed) {
   if (!dueYm) {
-    var shown = String(dueCell === null || dueCell === undefined ? '' : dueCell).trim() === '' ? '空欄'
-      : String(dueCell).replace(/\r?\n/g, '／').slice(0, 20);
+    var shown = dueShown_(dueCell);
     return { decision: 'skip', reason: '移さず: 納期が読めない（' + shown + '）' };
   }
-  if (dueYm < cutoverYm) return { decision: 'skip', reason: '移さず: 納期経過（' + dueYm + '）' };
+  if (dueYm < cutoverYm) return { decision: 'skip', reason: '移さず: 納期経過（' + dueYm + (guessed ? ' ← ' + dueShown_(dueCell) : '') + '）' };
   return { decision: 'migrate', reason: '' };
 }
 
@@ -141,10 +159,10 @@ function mapYomiRow(row, headerRow, ctx) {
   } else price = numOrBlank_(get(['単価']));
   var cancelled = isCancelled_(name, content, String(get(['メモ']) || ''));
   var no = manageNo_(get(['管理　No.']));
-  var dueCell = get(['納期（予定）', '納期']);
+  var dueCell = get(['納期（予定）', '納期']), dueInfo = {};
   var line = { ブランド: ctx.ブランド, 仕入先コード: ctx.仕入先コード, 発注日: orderDate || '',
     稟議AP: ap ? ap[0] : '', 通貨: currency, 換算レート: '', 種別: kind.種別, 商品コード: '', 品名: name || content.split('\n')[0],
-    単価: price, 数量: qty, 納期予定月: parseDueMonth(dueCell, orderDate, ctx.移行月),
+    単価: price, 数量: qty, 納期予定月: parseDueMonth(dueCell, orderDate, ctx.移行月, dueInfo),
     状態: cancelled ? '取消' : '発注中', メモ: '移行: 管理No.' + no };
   var payments = parseRemittances_(get(['支払い前金']), ctx, '前金')
     .concat(parseRemittances_(get(['支払い中間金']), ctx, '中間金'))
@@ -159,15 +177,15 @@ function mapYomiRow(row, headerRow, ctx) {
 
   var due = line.納期予定月, cut = ctx.移行月, d = { decision: 'silent', reason: '' }, expected = 0;
   if (!line.品名 || layout === 'personal') {
-    d = { decision: 'silent', reason: '' };
+    // silent のまま
   } else if (layout === 'nopending') {
-    d = cancelled ? { decision: 'skip', reason: '移さず: 取消' } : decideByDue_(due, dueCell, cut);
+    d = cancelled ? { decision: 'skip', reason: '移さず: 取消' } : decideByDue_(due, dueCell, cut, dueInfo.guessed);
     if (d.decision === 'migrate') {
       warnings.push('確認: 未納品列なし。数量列の全量を発注残にした');
       expected = qty === '' ? 0 : qty;
     }
   } else if (cancelled) {
-    d = unreceived > 0 ? { decision: 'skip', reason: '移さず: 取消' } : d;
+    d = unr !== '' && unr <= 0 ? { decision: 'silent', reason: '' } : { decision: 'skip', reason: '移さず: 取消' };
   } else if (qty === '' || unr === '') {
     if (unreceived > 0) d = { decision: 'skip', reason: '確認: 発注数が数値でない・未納品あり（移さず）' };
     else if (!due) d = { decision: 'skip', reason: '確認: 発注数か未納品が数値でない、納期も読めない（移さず）' };
@@ -175,7 +193,7 @@ function mapYomiRow(row, headerRow, ctx) {
   } else if (unr <= 0) {
     d = { decision: 'silent', reason: '' };
   } else if (qty < 10) {
-    d = decideByDue_(due, dueCell, cut);
+    d = decideByDue_(due, dueCell, cut, dueInfo.guessed);
     if (d.decision === 'migrate') expected = unr;
   } else {
     d = { decision: 'migrate', reason: '' };
@@ -183,6 +201,7 @@ function mapYomiRow(row, headerRow, ctx) {
     if (!due) warnings.push('確認: 納期が読めない');
     else if (due < cut) warnings.push('確認: 納期経過・未納品あり');
   }
+  if (d.decision === 'migrate' && dueInfo.guessed && due) warnings.push('確認: 納期の年を推定（' + dueShown_(dueCell) + ' → ' + due + '）');
   return { line: line, payments: payments, warnings: warnings, unreceived: unreceived, layout: layout, openingReceipt: opening,
     decision: d.decision, reason: d.reason, expected: d.decision === 'migrate' ? expected : 0, manageNo: no };
 }
@@ -213,7 +232,7 @@ function planTab(rows, headerRow, ctx) {
   mapped.forEach(function (m) {
     if (!m.line.品名) return;
     named++;
-    var label = (m.manageNo === '' || m.manageNo === null || m.manageNo === undefined ? '' : 'No.' + m.manageNo + ' ') + String(m.line.品名).replace(/\s*[\r\n]+\s*/g, ' ');
+    var label = (m.manageNo === '' ? '' : 'No.' + m.manageNo + ' ') + String(m.line.品名).replace(/\s*[\r\n]+\s*/g, ' ');
     if (m.decision === 'skip') { skipped++; logs.push([label, m.reason]); }
     else if (m.decision === 'migrate') m.warnings.forEach(function (w) { logs.push([label, w]); });
     if (m.layout !== 'nopending') {
