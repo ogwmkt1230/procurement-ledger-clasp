@@ -22,4 +22,6 @@ test('gas: moduleなしの単一スコープで全ファイルが読み込め、
   assert.strictEqual(vm.runInContext("lineAmountJpy({通貨:'円',単価:2,数量:3})", ctx), 6);
   assert.strictEqual(vm.runInContext("viewBacklogByMonth([], new Map()).headers.length", ctx), 2);
   assert.strictEqual(vm.runInContext("typeof setupLedger + typeof renderViews + typeof importNxFile + typeof migrateBrand", ctx), 'functionfunctionfunctionfunction');
+  assert.strictEqual(vm.runInContext("parseDueMonth('2026/05/01\\n2026/6', null, '2026/11')", ctx), '2026/06');
+  assert.strictEqual(vm.runInContext("typeof planTab + typeof reconcileSummary", ctx), 'functionfunction');
 });
