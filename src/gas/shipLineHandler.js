@@ -1,16 +1,25 @@
-/** 出荷明細が「確定」になったら入荷予定を作る。どの確定行からも指されなくなった予定（明細IDの変更・確定の取り消しなど）は消す。 */
+/**
+ * 出荷明細の編集。手入力の行に出荷明細IDを振り、確定した出荷明細（コンテナの品目1行）ごとに入荷予定を作る・直す
+ * （明細ID・便IDの変更は、その行の入荷に入荷済みの行も含めて揃える）。確定を外した・中身を消した出荷明細の、何も書かれていない予定は消す。
+ */
 function handleShipLineEdit_(sheet, startRow, numRows) {
-  var all = readObjects_('shipLines');
-  var lines = all.slice(startRow - 2, startRow - 2 + numRows);
+  var all = readObjects_('shipLines'), first = startRow - 2;
   var receipts = readObjects_('receipts');
   var ids = receipts.map(function (r) { return r.入荷ID; });
-  // 前の明細ID・便IDは分からない（e.oldValue は1セルの編集だけ）ので、出荷明細の全行と照らして、根拠の無くなった予定を探す
+  // 入荷予定は出荷明細IDで結ぶので、手入力の行にもIDを振る。入荷に残っているIDは使い回さない
+  assignShipLineIds(all, first, first + numRows, receipts.map(function (r) { return r.出荷明細ID; })).forEach(function (l, i) {
+    if (l === all[first + i]) return;
+    writeChanges_('shipLines', startRow + i, { 出荷明細ID: l.出荷明細ID });
+    all[first + i] = l;
+  });
+  var lines = all.slice(first, first + numRows);
+  // 前の値は分からない（e.oldValue は1セルの編集だけ）ので、出荷明細の全行と照らして、確定が外れた・消えた出荷明細の予定を探す
   var orphans = orphanReceiptPlans(all, receipts);
   if (orphans.length) {
     removeReceiptPlans_(receipts, orphans);
     receipts = readObjects_('receipts'); // 消さずに飛ばした行があっても、このあとの更新を今の行位置で書く
   }
-  applyUpdates_('receipts', receipts, receiptPlanUpdates(lines, receipts));
+  applyUpdates_('receipts', receipts, receiptLinkUpdates(lines, receipts).concat(receiptPlanUpdates(lines, receipts)));
   var plans = buildReceiptPlans(lines, receipts, []);
   if (!plans.length) return;
   var now = new Date();

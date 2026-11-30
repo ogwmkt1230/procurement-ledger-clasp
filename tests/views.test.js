@@ -85,16 +85,19 @@ test('views: 突合エラー 切替日より前に配達予定の出荷明細は
   assert.deepStrictEqual(ids(late(sl, '')), ['OLD', 'ON'], '未設定なら今までどおり');
   assert.deepStrictEqual(ids(late(sl, '未定')), ['OLD', 'ON'], '読めない値は未設定と同じ');
 });
-test('views: 突合エラー 確定の出荷明細から外れた入荷は紐付なし入荷として出す', () => {
-  const sl = [SL('SH1-01', { 紐付状態: '確定', 明細ID: 'L2', 配達予定日: new Date(2026, 11, 7) })];
+test('views: 突合エラー 確定の出荷明細と結びつかない入荷は紐付なし入荷、明細IDが食い違えば明細ID違い', () => {
+  const future = new Date(2026, 11, 7);
+  const sl = [SL('SH1-01', { 紐付状態: '確定', 明細ID: 'L2', 配達予定日: future }), SL('SH1-02', { 配達予定日: future })];
   const rec = [
-    { 入荷ID: 'RC1', 明細ID: 'L1', 便ID: 'SH1', 実績数: 100 },
-    { 入荷ID: 'RC2', 明細ID: 'L2', 便ID: 'SH1', 実績数: '' },
-    { 入荷ID: 'RC3', 明細ID: 'L9', 便ID: 'SH1', 実績数: '' },
-    { 入荷ID: 'RC4', 明細ID: 'L1', 便ID: '', 実績数: 50, 確認者: '移行時点の入荷済' },
+    { 入荷ID: 'RC1', 明細ID: 'L1', 便ID: 'SH1', 出荷明細ID: 'SH1-01', 実績数: 100 },
+    { 入荷ID: 'RC2', 明細ID: 'L2', 便ID: 'SH1', 出荷明細ID: 'SH1-01', 実績数: '' },
+    { 入荷ID: 'RC3', 明細ID: 'L9', 便ID: 'SH1', 出荷明細ID: 'SH1-02', 実績数: '' },
+    { 入荷ID: '', 明細ID: 'L1', 便ID: 'SH1', 出荷明細ID: '', 実績数: 5 },
+    { 入荷ID: 'RC4', 明細ID: 'L1', 便ID: '', 出荷明細ID: '', 実績数: 50, 確認者: '移行時点の入荷済' },
   ];
   const rows = viewMismatch([], rec, sl, new Map(), t27).rows;
-  assert.deepStrictEqual(rows.map(r => [r[0], r[1]]), [['紐付なし入荷', 'RC1'], ['紐付なし入荷', 'RC3']]);
-  assert.ok(rows[0][2].includes('実績 100'), rows[0][2]);
-  assert.ok(!rows[1][2].includes('実績'), rows[1][2]);
+  assert.deepStrictEqual(rows.map(r => [r[0], r[1]]), [['明細ID違い', 'RC1'], ['紐付なし入荷', 'RC3'], ['紐付なし入荷', '']]);
+  assert.ok(rows[0][2].includes('L2') && rows[0][2].includes('実績 100'), rows[0][2]);
+  assert.ok(rows[1][2].includes('SH1-02') && !rows[1][2].includes('実績'), rows[1][2]);
+  assert.ok(rows[2][2].includes('出荷明細IDが無い'), rows[2][2]);
 });

@@ -53,14 +53,15 @@ function applyNxParsed_(parsed, now, log) {
 
   var idByKey = new Map();
   ships.concat(su.inserts).forEach(function (s) { if (s.NX便キー) idByKey.set(s.NX便キー, s.便ID); });
-  var lines = readObjects_('shipLines');
-  var lu = upsertShipLines(lines, parsed.shipLines, idByKey, readObjects_('mDest'));
+  var lines = readObjects_('shipLines'), receipts = readObjects_('receipts');
+  // 入荷が指している出荷明細IDは、出荷明細の行が消えていても新しい行に使い回さない
+  var lu = upsertShipLines(lines, parsed.shipLines, idByKey, readObjects_('mDest'), receipts.map(function (r) { return r.出荷明細ID; }));
   applyUpdates_('shipLines', lines, lu.updates);
   lu.stale.forEach(function (r) { log.warnings.push('NXの表から消えた出荷明細: ' + r.出荷明細ID + ' ' + r.品目テキスト + (r.紐付状態 === '確定' ? '（確定済み・要確認）' : '')); });
 
   var shipperById = {};
   ships.concat(su.inserts).forEach(function (s) { shipperById[s.便ID] = s.shipper; });
-  var input = readObjects_('input'), receipts = readObjects_('receipts');
+  var input = readObjects_('input');
   var backlog = computeBacklog(input, receipts);
   var suppliers = readObjects_('mSuppliers'), items = readObjects_('mItems');
   lu.inserts.forEach(function (r) {

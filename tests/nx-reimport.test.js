@@ -74,7 +74,7 @@ test('reimport: 先頭ゼロや数字だけの値も文字のまま残り、再�
 });
 
 test('reimport: 入荷予定の納品場所（出荷明細の配達先コード）も文字のまま、再取り込みで更新にならない', () => {
-  const line = { 便ID: 'SH-2611-001', 明細ID: 'PO-2605-001-01', 紐付状態: '確定', 配達予定日: new Date(2026, 5, 10), 数量: 2400, 配達先コード: '0095106' };
+  const line = { 出荷明細ID: 'SH-2611-001-01', 便ID: 'SH-2611-001', 明細ID: 'PO-2605-001-01', 紐付状態: '確定', 配達予定日: new Date(2026, 5, 10), 数量: 2400, 配達先コード: '0095106' };
   const rec = sheetWrite('receipts', buildReceiptPlans([line], [], []).map(p => Object.assign(p, { 入荷ID: 'RC-2611-001' })));
   assert.strictEqual(rec[0].納品場所, '0095106');
   assert.deepStrictEqual(receiptPlanUpdates([line], rec), []);

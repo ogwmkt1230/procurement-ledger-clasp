@@ -1,7 +1,7 @@
 if (typeof module !== 'undefined') {
   var lineAmountJpy = require('./orders.js').lineAmountJpy;
   var shipmentStage = require('./shipments.js').shipmentStage;
-  var unlinkedReceipts = require('./shipments.js').unlinkedReceipts;
+  var receiptLinkIssues = require('./shipments.js').receiptLinkIssues;
 }
 
 function d_(v) { if (!v) return null; var d = v instanceof Date ? v : new Date(v); return isNaN(d.getTime()) ? null : d; }
@@ -93,9 +93,11 @@ function viewMismatch(lines, receipts, shipLines, backlog, today, cutover) {
       rows.push(['数量差', r.入荷ID, '納品書 ' + r.納品書数量 + ' / 実績 ' + r.実績数]);
   });
   backlog.forEach(function (b, id) { b.errors.forEach(function (e) { rows.push([e, id, '発注 ' + b.ordered + ' / 入荷 ' + b.received]); }); });
-  unlinkedReceipts(shipLines, receipts).forEach(function (r) {
-    var got = r.実績数 !== '' && r.実績数 !== null && r.実績数 !== undefined;
-    rows.push(['紐付なし入荷', r.入荷ID, '便 ' + r.便ID + ' / 明細 ' + r.明細ID + ' に確定の出荷明細がない' + (got ? '（実績 ' + r.実績数 + '）' : '') + '。入荷の明細IDを直すか、出荷明細を確定に戻す']);
+  receiptLinkIssues(shipLines, receipts).forEach(function (x) {
+    var r = x.receipt, got = r.実績数 !== '' && r.実績数 !== null && r.実績数 !== undefined ? '（実績 ' + r.実績数 + '）' : '';
+    if (x.kind === 'mismatch') rows.push(['明細ID違い', r.入荷ID, '入荷は 便 ' + r.便ID + ' / 明細 ' + r.明細ID + '、出荷明細 ' + r.出荷明細ID + ' は 便 ' + x.line.便ID + ' / 明細 ' + x.line.明細ID + got + '。正しいほうに揃える（出荷明細を直すと入荷も揃う）']);
+    else if (x.kind === 'noLineId') rows.push(['紐付なし入荷', r.入荷ID, '便 ' + r.便ID + ' / 明細 ' + r.明細ID + ' の入荷に出荷明細IDが無い（手で足した行）' + got + '。出荷明細を確定して、できた入荷予定の行に書く']);
+    else rows.push(['紐付なし入荷', r.入荷ID, '出荷明細 ' + r.出荷明細ID + (x.kind === 'gone' ? ' が無い' : ' が確定でない') + got + '。出荷明細を確定に戻すか、入荷の行を直す']);
   });
   // 14日ルール：配達予定日から14日たっても確定（明細IDあり）になっていない出荷明細。切替日より前に届いた便は紐付けようがないので出さない
   var limit = new Date(today.getTime() - 14 * 864e5), from = cutoverDate_(cutover), hasGoods = {};
