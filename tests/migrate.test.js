@@ -260,3 +260,14 @@ test('migrate: 照合の行', () => {
   assert.deepStrictEqual(reconcileSummary({ oldUnreceived: 4784, skippedUnreceived: 0, fromNoPending: 0, expected: 4784 }, 4700),
     { ok: false, diff: 84, text: '旧未納品 4784（移さず 0）／未納品列なしのタブから 0／台帳発注残 4700 差 84' });
 });
+
+test('migrate: 納期の「YY/M」（年2けた/月）も読む', () => {
+  const M = '2026/11';
+  assert.strictEqual(parseDueMonth('26/3', null, M), '2026/03');
+  assert.strictEqual(parseDueMonth('25/11', null, M), '2025/11');
+  assert.strictEqual(parseDueMonth('26/12', null, M), '2026/12');
+  assert.strictEqual(parseDueMonth('26/3/15', null, M), '2026/03');
+  assert.strictEqual(parseDueMonth('2026/1\n26/4', null, M), '2026/04');
+  assert.strictEqual(parseDueMonth('13/5', null, M), '');
+  assert.strictEqual(parseDueMonth('12/25', null, M), '2026/12');
+});

@@ -37,6 +37,8 @@ function parseDueMonth(cell, orderDate, cutoverYm) {
   for (var i = lines.length - 1; i >= 0; i--) {
     var line = lines[i], m = line.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})/);
     if (m && +m[1] >= 2000 && +m[1] <= 2099 && +m[2] >= 1 && +m[2] <= 12) return ymOf_(+m[1], +m[2]);
+    m = line.match(/(?:^|[^\d])(\d{2})\s*\/\s*(\d{1,2})(?!\d)/);
+    if (m && +m[1] >= 20 && +m[1] <= 39 && +m[2] >= 1 && +m[2] <= 12) return ymOf_(2000 + +m[1], +m[2]);
     m = line.match(/(?:^|[^\d])(\d{1,2})\s*(?:\/\s*\d{1,2}|月)/);
     if (m && +m[1] >= 1 && +m[1] <= 12) {
       var mon = +m[1], y = orderDate ? orderDate.getFullYear() : +String(cutoverYm).slice(0, 4);
