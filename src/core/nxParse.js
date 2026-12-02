@@ -126,7 +126,7 @@ function parseNxSheet(values, origin) {
   var c = { no: 0, shipper: col('shipper'), inv: col('INV NO'), hbl: col('H B/L NO'), mbl: col('M B/L NO'), cont: col('コンテナNO'),
     type: col('コンテナタイプ'), vessel: col('VESSEL'), etd: col('ETD'), eta: col('ETA'), del: col('配達予定日'), dest: col('配達先'),
     nx: col('NX管理番号'), items: col('対象商品') };
-  var cur = null, contsByKey = {}, lastSize = '';
+  var cur = null, contsByKey = {}, lastSize = '', delivered = {};
   for (var r = hi + 1; r < values.length; r++) {
     var row = values[r];
     var get = function (k) { return c[k] >= 0 ? row[c[k]] : ''; };
@@ -142,7 +142,7 @@ function parseNxSheet(values, origin) {
       var status = parseStatusMemos(memoCols.map(function (i) { return row[i]; }), etd ? etd.getFullYear() : null, etd);
       cur = { key: origin + '|' + no, 発地: origin, shipper: shipper, 'INV NO': str_(get('inv')), 'H B/L': str_(get('hbl')),
         'M B/L': str_(get('mbl')), VESSEL: str_(get('vessel')), ETD: etd, ETA: parseLooseDate(get('eta')), NX管理番号: str_(get('nx')),
-        輸入許可日: status.輸入許可日, 倉庫連絡日: status.倉庫連絡日 };
+        輸入許可日: status.輸入許可日, 倉庫連絡日: status.倉庫連絡日, 納品確認日: null };
       shipments.push(cur);
       lastSize = '';
     }
@@ -151,6 +151,11 @@ function parseNxSheet(values, origin) {
     if (!cont && !text) continue;
     lastSize = containerSize_(get('type')) || lastSize;
     if (cont) (contsByKey[cur.key] = contsByKey[cur.key] || []).push({ cont: cont, size: lastSize });
+    if (cont) {
+      // 納品確認日はコンテナ行ごとのメモ（3列目）から。便のすべてのコンテナ行に日付があるときだけ、いちばん遅い日を便に付ける
+      var dRow = parseStatusMemos(memoCols.map(function (i) { return row[i]; }), cur.ETD ? cur.ETD.getFullYear() : null, cur.ETD).納品確認日;
+      (delivered[cur.key] = delivered[cur.key] || []).push(dRow);
+    }
     var refYear = cur.ETD ? cur.ETD.getFullYear() : null;
     var delRaw = get('del');
     var base = { key: cur.key, 'H B/L': cur['H B/L'], コンテナNO: cont, コンテナタイプ: str_(get('type')),
@@ -169,6 +174,10 @@ function parseNxSheet(values, origin) {
       warnings.push(cur.key + ' 読めない品目 ' + parsed.unreadable.length + '行');
     }
   }
+  shipments.forEach(function (sh) {
+    var ds = delivered[sh.key] || [];
+    if (ds.length && ds.every(function (d) { return d; })) sh.納品確認日 = ds.reduce(function (a, b) { return b > a ? b : a; });
+  });
   applyBreakdowns_(shipLines, contsByKey);
   dropNoItemFlags_(shipLines);
   return { shipments: shipments, shipLines: shipLines, warnings: warnings };

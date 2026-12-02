@@ -53,7 +53,7 @@ function diff_(oldRow, newVals) {
   return ch;
 }
 
-var NX_SHIP_FIELDS_ = ['発地', 'shipper', 'INV NO', 'H B/L', 'M B/L', 'VESSEL', 'ETD', 'ETA', 'NX管理番号', '輸入許可日', '倉庫連絡日'];
+var NX_SHIP_FIELDS_ = ['発地', 'shipper', 'INV NO', 'H B/L', 'M B/L', 'VESSEL', 'ETD', 'ETA', 'NX管理番号', '輸入許可日', '倉庫連絡日', '納品確認日'];
 
 /** NXの便をキー（発地|No.）で突き合わせる。手入力の便には触らない。 */
 function upsertShipments(existing, parsed, now) {
@@ -264,6 +264,8 @@ function shipmentStage(ship, shipLines, receipts, today) {
     });
     if (mine.every(function (l) { return gotLine[l.出荷明細ID] || gotKey[l.明細ID]; })) return '納品済';
   }
+  // NXの表で納品確認済みの便（切替前に届いた便を含む）
+  if (dt_(ship.納品確認日)) return '納品済';
   if (dt_(ship.倉庫連絡日)) return '倉庫連絡済';
   if (dt_(ship.輸入許可日)) return '輸入許可済';
   var etd = dt_(ship.ETD), eta = dt_(ship.ETA);

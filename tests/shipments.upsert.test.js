@@ -73,3 +73,7 @@ test('upsertShipLines: 入荷に残っている出荷明細IDは、新しい行�
   const r = upsertShipLines([], [pl()], ids, undefined, ['SH-2611-001-02', '']);
   assert.deepStrictEqual(r.inserts.map(x => x.出荷明細ID), ['SH-2611-001-03', 'SH-2611-001-04']);
 });
+test('upsert: 納品確認日も便に書く', () => {
+  const r = upsertShipments([], [ps({ 納品確認日: new Date(2026, 5, 18) })], now);
+  assert.strictEqual(r.inserts[0].納品確認日.getDate(), 18);
+});

@@ -137,3 +137,4 @@ test('stage: 同じ明細のコンテナが2本なら、両方に入荷実績が
   assert.strictEqual(shipmentStage(s, split(), one, today), '倉庫連絡済');
   assert.strictEqual(shipmentStage(s, split(), [one[0], plan('RC2', 'SH1', 'L1', 'SH1-02', { 実績数: 5000 })], today), '納品済');
 });
+test('stage: NXの納品確認日があれば納品済', () => assert.strictEqual(shipmentStage(ship({ 倉庫連絡日: new Date(2026, 5, 8), 納品確認日: new Date(2026, 5, 18) }), [], [], today), '納品済'));

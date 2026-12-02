@@ -135,3 +135,14 @@ test('nx: No.が空の便は取り込まず警告し、その続きの行も前�
   const inserted = [head, head.map(() => '')].concat(rows.slice(1));
   assert.deepStrictEqual(parseNxSheet(inserted, '蛇口発').shipments.map(s => s.key), ['蛇口発|1', '蛇口発|3']);
 });
+test('nx: 納品確認日は便のすべてのコンテナ行に日付があるときだけ、いちばん遅い日', () => {
+  const r = parseNxSheet(fx['蛇口発'], '蛇口発');
+  const s = k => r.shipments.find(x => x.key === k);
+  assert.strictEqual(ymd(s('蛇口発|1').納品確認日), '2026-06-18');
+  assert.strictEqual(s('蛇口発|14').納品確認日, null);
+  const head = ['', 'shipper', 'H B/L NO', 'コンテナNO', 'コンテナタイプ', 'ETD', '配達予定日', '対象商品', 'AIメモ', 'AIメモ', 'AIメモ'];
+  const rows = [head,
+    [1, 'MITMES', 'HB1', 'AAAU1111111', '40F DRY', 46166, 46183, '白：1', '6/8 輸入許可済', '6/8 ロジスコ連絡済', '6/10 納品確認済'],
+    ['', '', '', 'BBBU2222222', '', '', 46183, '', '6/8 輸入許可済', '6/8 ロジスコ連絡済', '']];
+  assert.strictEqual(parseNxSheet(rows, '蛇口発').shipments[0].納品確認日, null);
+});
