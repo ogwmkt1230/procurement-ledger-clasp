@@ -85,15 +85,24 @@ function itemNameOf_(text) {
   if (t.indexOf('（読めない）') === 0 || t.indexOf('：') < 0) return t;
   return t.slice(0, t.lastIndexOf('：'));
 }
-function upsertShipLines(existing, parsed, shipIdByKey, dests) {
-  var byKey = {}, branch = {}, cnt = {};
+/** 出荷明細ID（便ID-枝番2桁）の枝番の、便ごとの最大。 */
+function maxBranches_(ids) {
+  var out = {};
+  ids.forEach(function (id) {
+    var m = String(id === null || id === undefined ? '' : id).match(/^(.+)-(\d{2})$/);
+    if (m) out[m[1]] = Math.max(out[m[1]] || 0, Number(m[2]));
+  });
+  return out;
+}
+/** usedIds：入荷に残っている出荷明細ID。出荷明細の行を消したあとも、入荷が指しているIDは新しい行に使い回さない。 */
+function upsertShipLines(existing, parsed, shipIdByKey, dests, usedIds) {
+  var byKey = {}, cnt = {};
   var keyOf = function (shipId, cont, name, n) { return [shipId, cont, name, n].join('|'); };
+  var branch = maxBranches_(existing.map(function (r) { return r.出荷明細ID; }).concat(usedIds || []));
   existing.forEach(function (r) {
     var k0 = [r.便ID, r.コンテナNO, itemNameOf_(r.品目テキスト)].join('|');
     cnt[k0] = (cnt[k0] || 0) + 1;
     byKey[k0 + '|' + cnt[k0]] = r;
-    var b = parseInt(String(r.出荷明細ID).slice(-2), 10);
-    branch[r.便ID] = Math.max(branch[r.便ID] || 0, b || 0);
   });
   var inserts = [], updates = [], seen = {}, matched = {}, touchedShips = {};
   parsed.forEach(function (p) {
@@ -125,19 +134,55 @@ function upsertShipLines(existing, parsed, shipIdByKey, dests) {
   return { inserts: inserts, updates: updates, stale: stale };
 }
 
-/** 確定済み出荷明細の変更（日付・数量・場所）を、まだ入荷していない入荷予定に反映する。 */
+/** 入荷予定を持つ出荷明細（コンテナの品目1行）：確定で、明細IDと出荷明細IDがある。入荷とは出荷明細IDで結ぶ。 */
+function planLine_(s) { return s.紐付状態 === '確定' && !blank_(s.明細ID) && !blank_(s.出荷明細ID); }
+function received_(r) { return !blank_(r.実績数); }
+function linesById_(shipLines) {
+  var byId = {};
+  shipLines.forEach(function (s) { if (!blank_(s.出荷明細ID)) byId[s.出荷明細ID] = s; });
+  return byId;
+}
+
+/** 確定済み出荷明細の変更（日付・数量・場所）を、出荷明細IDで結んだ、まだ入荷していない入荷予定に反映する。 */
 function receiptPlanUpdates(shipLines, receipts) {
-  var byKey = {};
-  shipLines.forEach(function (s) { if (s.紐付状態 === '確定' && s.明細ID) byKey[s.便ID + '|' + s.明細ID] = s; });
+  var byId = linesById_(shipLines.filter(planLine_));
   var out = [];
   receipts.forEach(function (r) {
-    if (!r.便ID || (r.実績数 !== '' && r.実績数 !== null && r.実績数 !== undefined)) return;
-    var s = byKey[r.便ID + '|' + r.明細ID];
+    var s = blank_(r.入荷ID) || blank_(r.出荷明細ID) || received_(r) ? null : byId[r.出荷明細ID];
     if (!s) return;
     var ch = diff_(r, { 入荷予定日: s.配達予定日 || '', 予定数: s.数量, 納品場所: s.配達先コード });
     if (Object.keys(ch).length) out.push({ idField: '入荷ID', id: r.入荷ID, changes: ch });
   });
   return out;
+}
+
+/**
+ * 出荷明細の明細ID・便IDを、出荷明細IDで結んだ入荷に揃える（入荷済みの行も。実績はその出荷明細の品目のものなので）。
+ * 人が出荷明細を直したとき（編集した行）にだけ使い、NX取り込みでは使わない（入荷の側で直した明細IDを、取り込みのたびに戻さないため）。
+ */
+function receiptLinkUpdates(shipLines, receipts) {
+  var byId = linesById_(shipLines.filter(planLine_));
+  var out = [];
+  receipts.forEach(function (r) {
+    var s = blank_(r.入荷ID) || blank_(r.出荷明細ID) ? null : byId[r.出荷明細ID];
+    if (!s) return;
+    var ch = diff_(r, { 明細ID: s.明細ID, 便ID: s.便ID });
+    if (Object.keys(ch).length) out.push({ idField: '入荷ID', id: r.入荷ID, changes: ch });
+  });
+  return out;
+}
+
+/**
+ * 手入力の出荷明細で、便IDがあって出荷明細IDが空の行に「便ID-枝番2桁」を振る（入荷予定はこのIDで結ぶ）。範囲 [first, last) の行だけ。
+ * 枝番は、出荷明細と、入荷に残っている出荷明細ID（usedIds）の最大+1。振った行は新しいオブジェクト、変えない行は元のまま返す。
+ */
+function assignShipLineIds(all, first, last, usedIds) {
+  var branch = maxBranches_(all.map(function (r) { return r.出荷明細ID; }).concat(usedIds || []));
+  return all.slice(first, last).map(function (r) {
+    if (!blank_(r.出荷明細ID) || blank_(r.便ID)) return r;
+    branch[r.便ID] = (branch[r.便ID] || 0) + 1;
+    return Object.assign({}, r, { 出荷明細ID: lineId(r.便ID, branch[r.便ID]) });
+  });
 }
 
 /** 手入力の便で便IDが空の行に採番する。 */
@@ -156,43 +201,54 @@ function shipmentFolderName(s) {
   return [s.便ID, s.shipper, s['H B/L'] || s['M B/L'] || 'BL未定'].map(function (x) { return String(x || '').trim().replace(/[\\/:*?"<>|]/g, '_'); }).join('_');
 }
 
-/** 確定済み出荷明細から、まだ無い入荷予定行を作る。 */
+/** 確定済み出荷明細（コンテナの品目1行）ごとに入荷予定を1行。その出荷明細IDの入荷行がまだ無いものから作る。 */
 function buildReceiptPlans(shipLines, receipts, lines) {
   var have = {};
-  receipts.forEach(function (r) { if (r.便ID) have[r.便ID + '|' + r.明細ID] = true; });
+  receipts.forEach(function (r) { if (!blank_(r.出荷明細ID)) have[r.出荷明細ID] = true; });
   var out = [];
   shipLines.forEach(function (s) {
-    if (s.紐付状態 !== '確定' || !s.明細ID) return;
-    var k = s.便ID + '|' + s.明細ID;
-    if (have[k]) return;
-    have[k] = true;
-    out.push({ 入荷ID: '', 明細ID: s.明細ID, 便ID: s.便ID, 入荷予定日: s.配達予定日 || '', 予定数: s.数量, 納品場所: s.配達先コード });
+    if (!planLine_(s) || have[s.出荷明細ID]) return;
+    have[s.出荷明細ID] = true;
+    out.push({ 入荷ID: '', 明細ID: s.明細ID, 便ID: s.便ID, 出荷明細ID: s.出荷明細ID, 入荷予定日: s.配達予定日 || '', 予定数: s.数量, 納品場所: s.配達先コード });
   });
   return out;
 }
 
 /** 入荷のうち、確定の出荷明細からシステムが書く列。これ以外の列に値が1つでもあれば人の記録とみなし、消さない。 */
-var RECEIPT_PLAN_FIELDS_ = ['入荷ID', '明細ID', '便ID', '入荷予定日', '予定数', '納品場所'];
+var RECEIPT_PLAN_FIELDS_ = ['入荷ID', '明細ID', '便ID', '入荷予定日', '予定数', '納品場所', '出荷明細ID'];
 function untouchedReceipt_(r) {
   return Object.keys(r).every(function (k) { return RECEIPT_PLAN_FIELDS_.indexOf(k) >= 0 || blank_(r[k]) || r[k] === false; });
 }
 
-/** 便IDのある入荷のうち、同じ便ID×明細IDの確定済み出荷明細（明細IDあり）が1本も無いもの。 */
-function unlinkedReceipts(shipLines, receipts) {
-  var linked = {};
-  shipLines.forEach(function (s) { if (s.紐付状態 === '確定' && s.明細ID) linked[s.便ID + '|' + s.明細ID] = true; });
-  return receipts.filter(function (r) { return !blank_(r.便ID) && !linked[r.便ID + '|' + r.明細ID]; });
+/**
+ * 入荷と出荷明細のつながりの問題 [{ receipt, kind, line }]。出荷明細IDのある入荷は、その出荷明細が
+ * 無い（gone）・確定でない（unconfirmed）・明細IDか便IDが違う（mismatch）とき。
+ * 出荷明細IDの無い入荷は、便IDがあれば noLineId（手で足した行）。便IDも無い入荷（移行の入荷済み・国内の入荷）は対象外。
+ */
+function receiptLinkIssues(shipLines, receipts) {
+  var byId = linesById_(shipLines);
+  var out = [];
+  receipts.forEach(function (r) {
+    if (blank_(r.出荷明細ID)) { if (!blank_(r.便ID)) out.push({ receipt: r, kind: 'noLineId', line: null }); return; }
+    var s = byId[r.出荷明細ID];
+    if (!s) out.push({ receipt: r, kind: 'gone', line: null });
+    else if (!planLine_(s)) out.push({ receipt: r, kind: 'unconfirmed', line: s });
+    else if (!same_(s.明細ID, r.明細ID) || !same_(s.便ID, r.便ID)) out.push({ receipt: r, kind: 'mismatch', line: s });
+  });
+  return out;
 }
 
-/** 確定が外れて残った入荷予定のうち、消してよいもの：自動で作った行（入荷IDあり）で、システムが書く列のほかに何も書かれていない。 */
+/** 消してよい入荷予定：出荷明細が消えた・確定でなくなった予定のうち、自動で作った行（入荷IDあり）で、システムが書く列のほかに何も書かれていないもの。 */
 function orphanReceiptPlans(shipLines, receipts) {
-  return unlinkedReceipts(shipLines, receipts).filter(function (r) { return !blank_(r.入荷ID) && untouchedReceipt_(r); });
+  return receiptLinkIssues(shipLines, receipts).filter(function (x) {
+    return (x.kind === 'gone' || x.kind === 'unconfirmed') && !blank_(x.receipt.入荷ID) && untouchedReceipt_(x.receipt);
+  }).map(function (x) { return x.receipt; });
 }
 
-/** 消す直前の確かめ：読み直した行が、消すと決めた予定と入荷ID・便ID・明細IDが同じで、まだ何も書かれていないか。 */
+/** 消す直前の確かめ：読み直した行が、消すと決めた予定と入荷ID・便ID・明細ID・出荷明細IDが同じで、まだ何も書かれていないか。 */
 function samePlanStillUntouched(target, current) {
   if (!current || blank_(target.入荷ID)) return false;
-  return ['入荷ID', '便ID', '明細ID'].every(function (k) { return same_(current[k], target[k]); }) && untouchedReceipt_(current);
+  return ['入荷ID', '便ID', '明細ID', '出荷明細ID'].every(function (k) { return same_(current[k], target[k]); }) && untouchedReceipt_(current);
 }
 
 function dt_(v) { if (!v) return null; var d = v instanceof Date ? v : new Date(v); return isNaN(d.getTime()) ? null : d; }
@@ -200,9 +256,13 @@ function dt_(v) { if (!v) return null; var d = v instanceof Date ? v : new Date(
 function shipmentStage(ship, shipLines, receipts, today) {
   var mine = shipLines.filter(function (l) { return l.便ID === ship.便ID && l.紐付状態 === '確定'; });
   if (mine.length) {
-    var got = {};
-    receipts.forEach(function (r) { if (r.便ID === ship.便ID && r.実績数 !== '' && r.実績数 !== null && r.実績数 !== undefined) got[r.明細ID] = true; });
-    if (mine.every(function (l) { return got[l.明細ID]; })) return '納品済';
+    // 入荷実績は出荷明細（コンテナ）ごとに見る。出荷明細IDの無い入荷（手で足した行）は、同じ明細の行に当てる
+    var gotLine = {}, gotKey = {};
+    receipts.forEach(function (r) {
+      if (r.便ID !== ship.便ID || !received_(r)) return;
+      if (!blank_(r.出荷明細ID)) gotLine[r.出荷明細ID] = true; else gotKey[r.明細ID] = true;
+    });
+    if (mine.every(function (l) { return gotLine[l.出荷明細ID] || gotKey[l.明細ID]; })) return '納品済';
   }
   if (dt_(ship.倉庫連絡日)) return '倉庫連絡済';
   if (dt_(ship.輸入許可日)) return '輸入許可済';
@@ -212,4 +272,4 @@ function shipmentStage(ship, shipLines, receipts, today) {
   return '出航前';
 }
 
-if (typeof module !== 'undefined') module.exports = { resolveDest: resolveDest, receiptPlanUpdates: receiptPlanUpdates, buildReceiptPlans: buildReceiptPlans, unlinkedReceipts: unlinkedReceipts, orphanReceiptPlans: orphanReceiptPlans, samePlanStillUntouched: samePlanStillUntouched, shipmentStage: shipmentStage, matchCandidates: matchCandidates, upsertShipments: upsertShipments, upsertShipLines: upsertShipLines, assignShipmentIds: assignShipmentIds, shipmentFolderName: shipmentFolderName };
+if (typeof module !== 'undefined') module.exports = { resolveDest: resolveDest, receiptPlanUpdates: receiptPlanUpdates, receiptLinkUpdates: receiptLinkUpdates, buildReceiptPlans: buildReceiptPlans, receiptLinkIssues: receiptLinkIssues, orphanReceiptPlans: orphanReceiptPlans, samePlanStillUntouched: samePlanStillUntouched, assignShipLineIds: assignShipLineIds, shipmentStage: shipmentStage, matchCandidates: matchCandidates, upsertShipments: upsertShipments, upsertShipLines: upsertShipLines, assignShipmentIds: assignShipmentIds, shipmentFolderName: shipmentFolderName };

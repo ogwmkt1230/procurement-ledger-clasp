@@ -68,3 +68,8 @@ test('assignShipmentIds: 空の行だけに振る', () => {
   assert.strictEqual(out[1].便ID, 'SH-2611-004');
 });
 test('shipmentFolderName', () => assert.strictEqual(shipmentFolderName({ 便ID: 'SH-2611-001', shipper: 'MITMES', 'H B/L': 'CANDMZ57065' }), 'SH-2611-001_MITMES_CANDMZ57065'));
+test('upsertShipLines: 入荷に残っている出荷明細IDは、新しい行に使い回さない', () => {
+  const ids = new Map([['蛇口発|1', 'SH-2611-001']]);
+  const r = upsertShipLines([], [pl()], ids, undefined, ['SH-2611-001-02', '']);
+  assert.deepStrictEqual(r.inserts.map(x => x.出荷明細ID), ['SH-2611-001-03', 'SH-2611-001-04']);
+});

@@ -28,8 +28,8 @@ test('fix2: 空欄の新しい値で既存の値を消さない', () => {
   assert.strictEqual(r.updates.length, 0);
 });
 test('fix3: 確定済みの出荷明細の配達予定日・数量の変更が未入荷の入荷予定に反映される', () => {
-  const sl = [{ 便ID: 'SH1', 明細ID: 'L1', 紐付状態: '確定', 配達予定日: new Date(2026, 11, 8), 数量: 120, 配達先コード: 'NTT' }];
-  const rec = [{ 入荷ID: 'RC1', 便ID: 'SH1', 明細ID: 'L1', 入荷予定日: new Date(2026, 11, 1), 予定数: 100, 納品場所: 'NTT', 実績数: '' }];
+  const sl = [{ 出荷明細ID: 'SH1-01', 便ID: 'SH1', 明細ID: 'L1', 紐付状態: '確定', 配達予定日: new Date(2026, 11, 8), 数量: 120, 配達先コード: 'NTT' }];
+  const rec = [{ 入荷ID: 'RC1', 便ID: 'SH1', 明細ID: 'L1', 出荷明細ID: 'SH1-01', 入荷予定日: new Date(2026, 11, 1), 予定数: 100, 納品場所: 'NTT', 実績数: '' }];
   const u = receiptPlanUpdates(sl, rec);
   assert.deepStrictEqual(u, [{ idField: '入荷ID', id: 'RC1', changes: { 入荷予定日: new Date(2026, 11, 8), 予定数: 120 } }]);
   assert.deepStrictEqual(receiptPlanUpdates(sl, [{ ...rec[0], 実績数: 100 }]), []);
