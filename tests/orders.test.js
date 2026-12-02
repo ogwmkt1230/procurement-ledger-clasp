@@ -73,3 +73,30 @@ test('orders: toOrderRecords はキーごとに1件', () => {
   assert.strictEqual(o[0].稟議AP, 'AP11020');
 });
 test('orders: groupKey', () => assert.strictEqual(orderGroupKey(base), 'S-IM|2026-11-05|AP11020'));
+
+const noDateNoAp = (extra) => ({ ...base, 発注日: '', 稟議AP: '', 仕入先コード: 'S-TOA', ...extra });
+
+test('orders: 発注日も稟議APも空の行は、移行の管理No.が違えば別の発注', () => {
+  const rows = ['31', '68', '69', '70'].map(n => noDateNoAp({ メモ: '移行: 管理No.' + n }));
+  const out = assignOrderIds(rows, []);
+  assert.strictEqual(new Set(out.map(r => r.発注ID)).size, 4);
+  assert.ok(out.every(r => /-01$/.test(r.明細ID)));
+});
+test('orders: 発注日も稟議APも空でも、同じブランド・仕入先・管理No.の行は同じ発注', () => {
+  const out = assignOrderIds([noDateNoAp({ メモ: '移行: 管理No.22' }), noDateNoAp({ メモ: '移行: 管理No.22' }), noDateNoAp({ メモ: '移行: 管理No.22' })], []);
+  assert.strictEqual(new Set(out.map(r => r.発注ID)).size, 1);
+  assert.deepStrictEqual(out.map(r => r.明細ID.slice(-2)), ['01', '02', '03']);
+});
+test('orders: 管理No.が同じでもブランドが違えば別の発注', () => {
+  const out = assignOrderIds([noDateNoAp({ ブランド: 'Yunth', メモ: '移行: 管理No.2' }), noDateNoAp({ ブランド: 'Straine', メモ: '移行: 管理No.2' })], []);
+  assert.notStrictEqual(out[0].発注ID, out[1].発注ID);
+});
+test('orders: 発注日も稟議APも管理No.も無い行は1行ずつ別の発注（既存の行ともまとめない）', () => {
+  const existing = noDateNoAp({ 明細ID: 'PO-2611-001-01', 発注ID: 'PO-2611-001' });
+  const out = assignOrderIds([existing, noDateNoAp({}), noDateNoAp({})], ['PO-2611-001']);
+  assert.strictEqual(new Set(out.map(r => r.発注ID)).size, 3);
+});
+test('orders: 稟議APだけある行は今までどおりAPでまとめる', () => {
+  const out = assignOrderIds([noDateNoAp({ 稟議AP: 'AP11221', メモ: '移行: 管理No.86' }), noDateNoAp({ 稟議AP: 'AP11221', メモ: '移行: 管理No.87' })], []);
+  assert.strictEqual(out[0].発注ID, out[1].発注ID);
+});
