@@ -119,3 +119,8 @@ test('orders: 明細IDの無い行（空行・入力途中）は引き直さな�
   const rows = [{ 明細ID: '', 種別: '開発費', 仕入先コード: 'S-TOA', 会計区分: '' }, {}];
   assert.deepStrictEqual(accountingClassUpdates(rows, kindsA), []);
 });
+
+const { dueMonthKey } = require('../src/core/orders.js');
+test('orders: 納期予定月は文字でも日付でも YYYY/MM、読めなければ空', () => {
+  assert.deepStrictEqual([dueMonthKey('2026/12'), dueMonthKey('2026/1'), dueMonthKey(new Date(2026, 11, 1)), dueMonthKey(''), dueMonthKey('未定')], ['2026/12', '2026/01', '2026/12', '', '']);
+});

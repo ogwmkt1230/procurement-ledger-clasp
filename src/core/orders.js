@@ -16,6 +16,13 @@ function num_(v) {
 }
 
 /** 同じ発注にまとめるキー。発注日も稟議APも空なら、移行メモの管理No.（ブランドごと）でまとめ、それも無ければ null（どの行ともまとめない）。 */
+/** 納期予定月 → 'YYYY/MM'。シートが '2026/12' を日付に変えていても読む。読めなければ ''。 */
+function dueMonthKey(v) {
+  if (v instanceof Date) return isNaN(v.getTime()) ? '' : v.getFullYear() + '/' + ('0' + (v.getMonth() + 1)).slice(-2);
+  var m = String(v === null || v === undefined ? '' : v).match(/(\d{4})\D+(\d{1,2})/);
+  return m ? m[1] + '/' + ('0' + m[2]).slice(-2) : '';
+}
+
 function orderGroupKey(row) {
   var d = toDate_(row.発注日), ap = String(row.稟議AP || '').trim();
   if (d || ap) return [row.仕入先コード, d ? ymd_(d) : '', ap].join('|');
@@ -115,4 +122,4 @@ function toOrderRecords(rows) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { orderGroupKey: orderGroupKey, assignOrderIds: assignOrderIds, lineAmountJpy: lineAmountJpy, accountingClass: accountingClass, accountingClassUpdates: accountingClassUpdates, validateInputRow: validateInputRow, toOrderRecords: toOrderRecords, toDate_: toDate_, ymd_: ymd_, num_: num_ };
+if (typeof module !== 'undefined') module.exports = { dueMonthKey: dueMonthKey, orderGroupKey: orderGroupKey, assignOrderIds: assignOrderIds, lineAmountJpy: lineAmountJpy, accountingClass: accountingClass, accountingClassUpdates: accountingClassUpdates, validateInputRow: validateInputRow, toOrderRecords: toOrderRecords, toDate_: toDate_, ymd_: ymd_, num_: num_ };

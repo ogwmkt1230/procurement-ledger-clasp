@@ -15,3 +15,7 @@ test('schema: colIndex', () => {
   assert.strictEqual(colIndex('input', '明細ID'), 0);
   assert.throws(() => colIndex('input', '存在しない'));
 });
+
+test('schema: 発注明細入力の納期予定月は文字の列（シートで日付に変えない）', () => {
+  assert.ok(require('../src/core/schema.js').SHEETS.input.text.includes('納期予定月'));
+});
