@@ -15,9 +15,12 @@ function num_(v) {
   return Number(String(v).replace(/,/g, ''));
 }
 
+/** 同じ発注にまとめるキー。発注日も稟議APも空なら、移行メモの管理No.（ブランドごと）でまとめ、それも無ければ null（どの行ともまとめない）。 */
 function orderGroupKey(row) {
-  var d = toDate_(row.発注日);
-  return [row.仕入先コード, d ? ymd_(d) : '', row.稟議AP || ''].join('|');
+  var d = toDate_(row.発注日), ap = String(row.稟議AP || '').trim();
+  if (d || ap) return [row.仕入先コード, d ? ymd_(d) : '', ap].join('|');
+  var m = String(row.メモ || '').match(/移行:\s*管理No\.(\S+)/);
+  return m ? [row.仕入先コード, '', '', row.ブランド || '', 'No.' + m[1]].join('|') : null;
 }
 
 /** 明細ID・発注IDが空の行にだけIDを振る。同じキーの行は同じ発注ID。 */
@@ -28,7 +31,8 @@ function assignOrderIds(rows, existingOrderIds) {
   rows.forEach(function (r) {
     if (!r.発注ID) return;
     if (orderIds.indexOf(r.発注ID) < 0) orderIds.push(r.発注ID);
-    keyToOrder[orderGroupKey(r)] = keyToOrder[orderGroupKey(r)] || r.発注ID;
+    var k0 = orderGroupKey(r);
+    if (k0 !== null) keyToOrder[k0] = keyToOrder[k0] || r.発注ID;
     if (r.明細ID) {
       var b = parseInt(String(r.明細ID).slice(-2), 10);
       maxBranch[r.発注ID] = Math.max(maxBranch[r.発注ID] || 0, b);
@@ -38,11 +42,11 @@ function assignOrderIds(rows, existingOrderIds) {
     if (r.明細ID && r.発注ID) return r;
     var out = Object.assign({}, r);
     var key = orderGroupKey(r);
-    var oid = keyToOrder[key];
+    var oid = key === null ? null : keyToOrder[key];
     if (!oid) {
       oid = nextSerialId('PO', toDate_(r.発注日) || new Date(), orderIds);
       orderIds.push(oid);
-      keyToOrder[key] = oid;
+      if (key !== null) keyToOrder[key] = oid;
     }
     var b = (maxBranch[oid] || 0) + 1;
     maxBranch[oid] = b;
