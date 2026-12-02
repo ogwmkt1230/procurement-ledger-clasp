@@ -65,6 +65,7 @@
 - 手元の gh は 2.45.0 で、`gh pr edit` が GitHub の Projects (classic) 廃止のエラーで失敗する。全体設定で `Bash(gh api *)` と `Bash(gh pr merge *)` が禁止されているので、Claude は PR の名前を変えられず、マージもできない（マージはまことさん）
 - 「NX取り込み」と「ビュー更新」を続けて押すと、ロックが取れず「ほかの処理が実行中です」で取り込みが止まる。少し待って押し直す
 - PR のブランチは、PR がマージ済みかを確かめてから消す（マージ前に消すと PR が自動で閉じる）
+- マージ済みの PR のブランチに push しても main には入らない（#14 のあとに push した 04 の調査結果が抜けていた）。追加の変更は新しいブランチ・新しい PR で出す
 - 並列作業（orca-team-dispatch-task）の PR は、依頼ファイルの1行目がそのまま PR 名になる。依頼ファイルの1行目には改修内容のタイトルを書く
 - WSL から `/mnt/c` が見えなくなったら `sudo mount -t drvfs C: /mnt/c`
 - `C:\Users\mogawa\procurement-ledger-clasp`（最初の置き場所）と WSL の `~/procurement-ledger-clasp` は古いコピー。使わない
