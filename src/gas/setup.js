@@ -35,6 +35,16 @@ function applyValidation_(sh, key) {
     var rule = SpreadsheetApp.newDataValidation().requireValueInList(ENUMS[h], true).setAllowInvalid(false).build();
     sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setDataValidation(rule);
   });
+  // 種別マスタの仕入先コードは仕入先マスタのコードから選ぶ（空欄は全仕入先の既定なので許す）
+  if (key === 'mKinds') {
+    var sup = SpreadsheetApp.getActive().getSheetByName(SHEETS.mSuppliers.name);
+    var col = def.headers.indexOf('仕入先コード');
+    if (sup && col >= 0) {
+      var codes = sup.getRange(2, SHEETS.mSuppliers.headers.indexOf('仕入先コード') + 1, sup.getMaxRows() - 1, 1);
+      var r = SpreadsheetApp.newDataValidation().requireValueInRange(codes, true).setAllowInvalid(false).build();
+      sh.getRange(2, col + 1, sh.getMaxRows() - 1, 1).setDataValidation(r);
+    }
+  }
 }
 
 function protectColumns_(sh, key) {

@@ -80,6 +80,17 @@ function accountingClass(kind, kindMaster, supplierCode) {
   return dflt || '要確認';
 }
 
+/** 種別マスタが変わったときに引き直す。明細IDのある行のうち、会計区分が変わる行だけを {index, 会計区分} で返す。 */
+function accountingClassUpdates(rows, kindMaster) {
+  var out = [];
+  (rows || []).forEach(function (r, i) {
+    if (!r || !r.明細ID) return;
+    var cls = accountingClass(r.種別, kindMaster, r.仕入先コード);
+    if (String(r.会計区分 || '') !== cls) out.push({ index: i, 会計区分: cls });
+  });
+  return out;
+}
+
 function validateInputRow(row) {
   var msgs = [];
   ['ブランド', '仕入先コード', '種別', '発注日'].forEach(function (h) {
@@ -104,4 +115,4 @@ function toOrderRecords(rows) {
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { orderGroupKey: orderGroupKey, assignOrderIds: assignOrderIds, lineAmountJpy: lineAmountJpy, accountingClass: accountingClass, validateInputRow: validateInputRow, toOrderRecords: toOrderRecords, toDate_: toDate_, ymd_: ymd_, num_: num_ };
+if (typeof module !== 'undefined') module.exports = { orderGroupKey: orderGroupKey, assignOrderIds: assignOrderIds, lineAmountJpy: lineAmountJpy, accountingClass: accountingClass, accountingClassUpdates: accountingClassUpdates, validateInputRow: validateInputRow, toOrderRecords: toOrderRecords, toDate_: toDate_, ymd_: ymd_, num_: num_ };
