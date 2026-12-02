@@ -31,3 +31,11 @@ function upsertOrders_(records, existing) {
   });
   appendRowObjects_('orders', appends);
 }
+
+/** 種別マスタが編集されたら、入力済みの明細の会計区分をまとめて引き直す（変わる行だけ書く）。 */
+function handleKindMasterEdit_() {
+  var all = readObjects_('input');
+  var ups = accountingClassUpdates(all, readObjects_('mKinds'));
+  ups.forEach(function (u) { writeChanges_('input', u.index + 2, { 会計区分: u.会計区分 }); });
+  if (ups.length) SpreadsheetApp.getActive().toast('種別マスタの変更に合わせて、' + ups.length + '行の会計区分を引き直しました。', '統合台帳', 10);
+}

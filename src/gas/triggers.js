@@ -34,6 +34,7 @@ function editHandlerFor_(sheetName) {
   handlers[SHEETS.input.name] = handleInputEdit_;
   handlers[SHEETS.shipments.name] = handleShipmentEdit_;
   handlers[SHEETS.shipLines.name] = handleShipLineEdit_;
+  handlers[SHEETS.mKinds.name] = handleKindMasterEdit_;
   return handlers[sheetName] || null;
 }
 

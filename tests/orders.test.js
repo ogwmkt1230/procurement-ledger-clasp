@@ -100,3 +100,22 @@ test('orders: 稟議APだけある行は今までどおりAPでまとめる', ()
   const out = assignOrderIds([noDateNoAp({ 稟議AP: 'AP11221', メモ: '移行: 管理No.86' }), noDateNoAp({ 稟議AP: 'AP11221', メモ: '移行: 管理No.87' })], []);
   assert.strictEqual(out[0].発注ID, out[1].発注ID);
 });
+
+const { accountingClassUpdates } = require('../src/core/orders.js');
+const kindsA = [{ 種別: '商品', 会計区分: '商品原価' }, { 種別: '開発費', 会計区分: '費用' }, { 種別: '開発費', 会計区分: '商品原価', 仕入先コード: 'S-IMN' }];
+
+test('orders: 種別マスタが変わったら、入力済みの明細の会計区分の差分だけを返す', () => {
+  const rows = [
+    { 明細ID: 'PO-1-01', 種別: '開発費', 仕入先コード: 'S-TOA', 会計区分: '要確認（経理と確認）' },
+    { 明細ID: 'PO-1-02', 種別: '開発費', 仕入先コード: 'S-IMN', 会計区分: '費用' },
+    { 明細ID: 'PO-1-03', 種別: '商品', 仕入先コード: 'S-TOA', 会計区分: '商品原価' },
+  ];
+  assert.deepStrictEqual(accountingClassUpdates(rows, kindsA), [
+    { index: 0, 会計区分: '費用' },
+    { index: 1, 会計区分: '商品原価' },
+  ]);
+});
+test('orders: 明細IDの無い行（空行・入力途中）は引き直さない', () => {
+  const rows = [{ 明細ID: '', 種別: '開発費', 仕入先コード: 'S-TOA', 会計区分: '' }, {}];
+  assert.deepStrictEqual(accountingClassUpdates(rows, kindsA), []);
+});
