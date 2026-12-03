@@ -3,6 +3,7 @@ if (typeof module !== 'undefined') {
   var dueMonthKey = require('./orders.js').dueMonthKey;
   var shipmentStage = require('./shipments.js').shipmentStage;
   var receiptLinkIssues = require('./shipments.js').receiptLinkIssues;
+  var _cf = require('./confirmForm.js'); var isAwaitingConfirm = _cf.isAwaitingConfirm, noGoods_ = _cf.noGoods_;
 }
 
 function d_(v) { if (!v) return null; var d = v instanceof Date ? v : new Date(v); return isNaN(d.getTime()) ? null : d; }
@@ -74,14 +75,6 @@ function viewReceiptPlan(receipts, lines, items) {
   return { headers: headers, rows: rows };
 }
 
-/** 切替日（スクリプトプロパティの '2027/01/05'・'2027-01-05' や Date）→ その日の0時。読めなければ null（未設定と同じ）。 */
-function cutoverDate_(v) {
-  if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
-  var m = String(v || '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
-  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
-}
-function noGoods_(s) { return [s.品目テキスト, s.数量].every(function (v) { return v === '' || v === null || v === undefined; }); }
-
 function viewMismatch(lines, receipts, shipLines, backlog, today, cutover) {
   var headers = ['種類', '対象ID', '内容'];
   var rows = [], byLine = {};
@@ -101,12 +94,10 @@ function viewMismatch(lines, receipts, shipLines, backlog, today, cutover) {
     else rows.push(['紐付なし入荷', r.入荷ID, '出荷明細 ' + r.出荷明細ID + (x.kind === 'gone' ? ' が無い' : ' が確定でない') + got + '。出荷明細を確定に戻すか、入荷の行を直す']);
   });
   // 14日ルール：配達予定日から14日たっても確定（明細IDあり）になっていない出荷明細。切替日より前に届いた便は紐付けようがないので出さない
-  var limit = new Date(today.getTime() - 14 * 864e5), from = cutoverDate_(cutover), hasGoods = {};
+  var hasGoods = {};
   shipLines.forEach(function (s) { if (!noGoods_(s)) hasGoods[s.便ID] = true; });
   shipLines.forEach(function (s) {
-    var d = d_(s.配達予定日);
-    if (!d || d > limit || (from && d < from) || (s.紐付状態 === '確定' && s.明細ID)) return;
-    if (noGoods_(s) && hasGoods[s.便ID]) return; // 品目は同じ便の別の行にある（NXは便の品目を最初の行にまとめて書く。#6）
+    if (!isAwaitingConfirm(s, today, cutover, hasGoods)) return;
     if (s.紐付状態 === '候補あり') rows.push(['候補あり14日超', s.出荷明細ID, (s.品目テキスト || '') + (s.明細ID ? '（候補 ' + s.明細ID + '）' : '')]);
     else rows.push(['未紐付14日超', s.出荷明細ID, (s.品目テキスト || '') + (s.紐付状態 === '確定' ? '（確定だが明細IDが空）' : '')]);
   });
