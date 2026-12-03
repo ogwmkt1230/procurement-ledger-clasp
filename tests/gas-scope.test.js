@@ -27,4 +27,10 @@ test('gas: moduleなしの単一スコープで全ファイルが読み込め、
   assert.strictEqual(vm.runInContext("typeof setupLedger + typeof renderViews + typeof importNxFile + typeof migrateBrand", ctx), 'functionfunctionfunctionfunction');
   assert.strictEqual(vm.runInContext("parseDueMonth('2026/05/01\\n2026/6', null, '2026/11')", ctx), '2026/06');
   assert.strictEqual(vm.runInContext("typeof planTab + typeof reconcileSummary", ctx), 'functionfunction');
+  // 第2段階：Web アプリと通知の core が単一スコープで動く（require の代わりにグローバルの関数を使う）
+  assert.strictEqual(vm.runInContext("whoIs(' A@x ', [{メール:'a@X', 役割:'管理'}]).roles[0]", ctx), '管理');
+  assert.strictEqual(vm.runInContext("orderFormToRows({ブランド:'Yunth',仕入先コード:'S',発注日:'2026-12-03',通貨:'円',items:[{種別:'商品',品名:'x',単価:1,数量:2}]}, {roles:['管理'],brands:[]}, {kinds:[]}, [], new Date()).rows[0].明細ID", ctx), 'PO-2612-001-01');
+  assert.strictEqual(vm.runInContext("isBusinessDay(new Date(2026,11,5))", ctx), false);
+  assert.strictEqual(vm.runInContext("buildAlerts({lines:[{明細ID:'P-01',ブランド:'',状態:'発注中',要確認:'x'}]}, [{メール:'m',役割:'管理'}], new Date(2026,11,3), '')[0].sections.length", ctx), 2);
+  assert.strictEqual(vm.runInContext("typeof doGet + typeof webSaveOrder + typeof webConfirm + typeof webRecordReceipts + typeof webAddPayment", ctx), 'functionfunctionfunctionfunctionfunction');
 });
