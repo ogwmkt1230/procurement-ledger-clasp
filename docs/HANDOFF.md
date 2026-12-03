@@ -14,11 +14,11 @@
 | 台帳のscriptId | `1ij-SeU5qpatvSX2pL5POo6qwpS4_OT8h79fBikV2x0aB6cBGh7Iq28zc` |
 | NX受け取りフォルダ | https://drive.google.com/drive/folders/1n-qDT5yyesk04PaL-a8RNuvU52rOF10h （24日付スケジュール表は取り込み済みで `処理済` にある） |
 | 通関書類等フォルダ | https://drive.google.com/drive/folders/1bm51Cv0cWuOyjfmklHcrizNeVYisNH1f |
-| 旧ヨミ表 | Yunth `1r31h7SiivdWty_WBLc91dtxLBS4MNzMhRd7f0AaAkZ8` / Brighte `1aYrcWPM5viVCFoyAUSEp8paZoVOixtrkINOtQ1AsCUk` / Straine `1BFmgwQhsFVVec8r9TrKHMDb4qpUz-3sOvXgdfwcWkMk` |
+| 旧ヨミ表 | Yunth `1r31h7SiivdWty_WBLc91dtxLBS4MNzMhRd7f0AaAkZ8` / Brighte `1aYrcWPM5viVCFoyAUSEp8paZoVOixtrkINOtQ1AsCUk` / Straine `1BFmgwQhsFVVec8r9TrKHMDb4qpUz-3sOvXgdfwcWkMk` / LOEM `1LPhn3OIwWb5sRFyBmaKnYEURSgeJfqzDrtzMbJw5bfs`（LOEM は自動で移行しない。下の「業務上の前提」） |
 | 04.商品入荷（めぐさん） | https://docs.google.com/spreadsheets/d/1sNr9eDCNYWC5J5Q15CrbTvzILR5DzHvUzuSkVNQ4LSw/edit |
 | 04のscriptId | `1gZEpbqo2HtM_kMPmBIHVg6W0HU_QXxAcQY9YzgXgU3yj0J_CxLX0ob3-` |
 | 予行演習3のコピー | https://docs.google.com/spreadsheets/d/1kn_2sg2UvRK5jQE_xF84gYcFKu-s3LHIhPo_bycorqk/edit （2026-12-02 に移行を実行済み。次の予行演習で作り直したら消す） |
-| 商品担当への確認依頼 | https://docs.google.com/spreadsheets/d/1SHa_JwfrC8m-KDVNOQrRp7coeUv9Zgo5tsw6e2h8Ucc/edit （予行演習3から作った71行。A 発注日なし／B 数字が読めず移さなかった／C 移したが納期が過ぎている） |
+| 商品担当への確認依頼 | https://docs.google.com/spreadsheets/d/1SHa_JwfrC8m-KDVNOQrRp7coeUv9Zgo5tsw6e2h8Ucc/edit （予行演習3から作った89行。A 発注日なし／B 数字が読めず移さなかった／C 移したが納期が過ぎている／D 単価なし／E LOEM 未完了かも） |
 
 ## 済んでいること
 
@@ -37,6 +37,8 @@
   - #13 入荷予定をコンテナ（出荷明細1行）ごとに作る（入荷シートの右端に出荷明細ID列）
   - #15 種別マスタを編集したら入力済みの会計区分を引き直す、種別マスタの仕入先コードは仕入先マスタからプルダウンで選ぶ、切替チェックリストを書き直した
   - #16 NX の納品確認日を便に保存し（便の右端に納品確認日列）、届いた便を V_輸送中 から外す。2026-12-02 の再取り込みで蛇口発 No.1〜11 が納品済になり、V_輸送中 は41便→30便
+  - #18 第2段階の設計書と実装計画（`docs/superpowers/specs/2026-12-02-phase2-input-screens-and-morning-alerts-design.md`・`docs/superpowers/plans/2026-12-02-phase2-input-screens-and-morning-alerts.md`）。実装は切替のあと
+  - #19 納期予定月がスプシで日付に変わっていても月ごとに分ける（予行演習3で V_発注残 の月見出しが 2026/00 になっていた）。納期予定月は文字の列にした
 - **保留した軽微な指摘**：`docs/rulings.md` の「Final: minor (deferred)」8件はすべて resolved。会計区分の追加で出た deferred 2件も 2026-12-02 に直した（種別マスタを編集すると入力済みの会計区分を引き直す、種別マスタの仕入先コードは仕入先マスタから選ぶ）
 - **マスタ**：配達先マスタに別名列と別名4件。商品マスタの推測で入れた別名（モカリフト／茶色リフト → ELEKILIFT Natural、化粧水ミスト → ダブルCセラムミスト）は、2026-12-02 にまことさんが「合っている」と確認した
 - **移行の予行演習3（2026-12-02）**：明細 Yunth 82・Brighte 28・Straine 2 行。照合は3ブランドとも一致（Yunth 7,511,111／Brighte 532,440／Straine 38,500）
@@ -50,7 +52,7 @@
    - 移す行は実行した月で変わる（納期が移行月より前の行は移さない）。切替の直前に、先月が納期の行が本当に届いたかを確かめる
    - LOEM は手入力
 5. **切替**：`docs/cutover-checklist.md`（切替日はまことさんが決める）。切替日にスクリプトプロパティ `CUTOVER_DATE` を入れる
-6. **第2段階**（GAS入力画面・毎朝チェック通知）：関門2を通ってから、設計し直して別の計画を立てる
+6. **第2段階**（入力画面の Web アプリ・毎朝の Slack 通知）：設計書と計画は #18 で済み。切替のあとに計画のタスク1から始める。切替の前に、担当マスタの中身（誰がどのブランドか、Slack のメンバーID）と、Slack のチャンネル・Incoming Webhook を用意しておく
 
 ## 踏んだ地雷（同じことをしない）
 
@@ -76,6 +78,7 @@
 - IMINE のヨミ表「支払い前金」の「11/4送金：26,400箱」は入荷ではなく送金記録 → 支払として移行
 - 数量は倉庫で数える単位。外貨の明細は行ごとに換算レートを持つ
 - 対象は Yunth・Brighte・Straine・LOEM。PROTEIN は 04 に残す
+- LOEM のヨミ表（2026-12-03 に見つけた）は未納品の列がなく、分納の状況はメモの文章（「残り2680」「一部到着」など）にしかないので、自動で移行しない。終わっていなさそうな12行を確認依頼の区分 E に入れ、LOEM の担当に残数を書いてもらい、切替で手で入れる
 - 入荷はすべて倉庫でめぐさんが記録、支払実績は商品担当が書く
 - 入荷予定はコンテナ（出荷明細1行）ごと
 - 質問はまことさんに選択肢形式で、日本語で聞く
