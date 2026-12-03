@@ -165,6 +165,10 @@ function webEditOrder(orderId, form) {
     var all = readObjects_('input');
     var r = orderEditToChanges(form, all, p, webMasters_());
     if (r.errors.length) return { ok: false, errors: r.errors };
+    // 品目の追加は二度押し・二つのタブで2回足さない（新しい発注と同じく10分）
+    var cache = CacheService.getScriptCache(), addKey = orderAddKey(orderId, form);
+    var cacheKey = addKey ? 'orderadd:' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, addKey, Utilities.Charset.UTF_8)) : '';
+    if (cacheKey && cache.get(cacheKey)) return { ok: false, errors: ['同じ品目を足したばかりです。発注を開き直して確かめてください'] };
     var sh = webSheet_('input');
     r.changes.forEach(function (c) {
       var row = webRowOf_(all, 'input', c.明細ID);
@@ -175,6 +179,7 @@ function webEditOrder(orderId, form) {
       var start = sh.getLastRow() + 1;
       appendRowObjects_('input', r.adds);
       handleInputEdit_(sh, start, r.adds.length);
+      cache.put(cacheKey, orderId, 600);
     }
     return { ok: true, 発注ID: orderId, errors: [], changed: r.changes.length, added: r.adds.length };
   });

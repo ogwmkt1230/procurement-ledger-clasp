@@ -62,7 +62,7 @@ function confirmView(shipId, person, data) {
       .filter(function (x) { var l = lines[x.明細ID]; return l && canSeeBrand(person, l.ブランド); });
     var sel = s.明細ID || (c[0] ? c[0].明細ID : '');
     var b = backlog.get(sel);
-    return { 出荷明細ID: s.出荷明細ID, コンテナNO: s.コンテナNO, 品目テキスト: s.品目テキスト, 数量: s.数量, 配達予定日: s.配達予定日, 配達先コード: s.配達先コード, 候補: c, 選択: sel, 残: b ? b.remaining : '' };
+    return { 出荷明細ID: s.出荷明細ID, 明細ID: s.明細ID || '', 紐付状態: s.紐付状態 || '', コンテナNO: s.コンテナNO, 品目テキスト: s.品目テキスト, 数量: s.数量, 配達予定日: s.配達予定日, 配達先コード: s.配達先コード, 候補: c, 選択: sel, 残: b ? b.remaining : '' };
   });
   var sel = rows.map(function (r) { return { 出荷明細ID: r.出荷明細ID, 明細ID: r.選択, 数量: r.数量 }; });
   return { 便: ships[shipId] || { 便ID: shipId }, rows: rows, 合計: confirmTotals_(sel, lines, backlog) };
@@ -94,6 +94,8 @@ function confirmChanges(shipId, selections, opened, person, data) {
   for (var i = 0; i < (opened || []).length; i++) {
     var o = opened[i], s = cur[o.出荷明細ID];
     if (!s || s.便ID !== shipId || String(s.数量) !== String(o.数量) || String(s.品目テキスト) !== String(o.品目テキスト)) return fail(STALE_MSG_);
+    // 開いたあとで、シートなど別の所で結び先が変わっていたら上書きしない
+    if (o.紐付状態 !== undefined && (String(s.紐付状態 || '') !== String(o.紐付状態 || '') || String(s.明細ID || '') !== String(o.明細ID || ''))) return fail(STALE_MSG_);
   }
   var openedIds = (opened || []).map(function (o) { return o.出荷明細ID; });
   var changes = [], chosen = [];

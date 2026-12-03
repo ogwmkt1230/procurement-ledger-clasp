@@ -90,7 +90,10 @@ function orderEditToChanges(form, currentRows, person, masters) {
     if (blankV_(it.明細ID)) { adds.push(next); return; }
     var cur = byId[it.明細ID];
     if (!cur) { errors.push((i + 1) + '行目: この発注の明細ではありません: ' + it.明細ID); return; }
+    // 画面が送らなかった列（メモ・行ごとの支払条件・触っていない納期予定月など）は今の値のまま。送らない＝変えない
+    ORDER_PER_LINE_DEFAULTS_.concat(ORDER_ITEM_FIELDS_).forEach(function (k) { if (it[k] === undefined) next[k] = cur[k]; });
     next.状態 = cur.状態;
+    next = finishLine_(next, kinds);
     var ch = {};
     ORDER_HEAD_FIELDS_.concat(ORDER_PER_LINE_DEFAULTS_, ORDER_ITEM_FIELDS_, ['金額(円)', '会計区分', '要確認']).forEach(function (k) {
       if (!sameVal_(cur[k], next[k])) ch[k] = next[k];
@@ -102,10 +105,17 @@ function orderEditToChanges(form, currentRows, person, masters) {
   return { changes: changes, adds: adds, errors: [] };
 }
 
+/** 既存の発注に品目を足すときの二度押し検出のキー。足す品目（明細IDの無い行）が無ければ ''。 */
+function orderAddKey(orderId, form) {
+  var adds = (form.items || []).filter(function (it) { return blankV_(it.明細ID); });
+  if (!adds.length) return '';
+  return orderId + '|' + orderFormKey({ ブランド: form.ブランド, 仕入先コード: form.仕入先コード, 発注日: form.発注日, 稟議AP: form.稟議AP, items: adds });
+}
+
 /** 明細の状態を変える。画面からは「取消」「完了」だけ（行は消さない）。 */
 function statusChange(row, status) {
   if (status !== '取消' && status !== '完了') return { error: '状態は「取消」か「完了」だけにできます' };
   return { changes: { 状態: status } };
 }
 
-if (typeof module !== 'undefined') module.exports = { orderFormToRows: orderFormToRows, orderFormKey: orderFormKey, orderEditToChanges: orderEditToChanges, statusChange: statusChange, formDate_: formDate_, formNum_: formNum_ };
+if (typeof module !== 'undefined') module.exports = { orderAddKey: orderAddKey, orderFormToRows: orderFormToRows, orderFormKey: orderFormKey, orderEditToChanges: orderEditToChanges, statusChange: statusChange, formDate_: formDate_, formNum_: formNum_ };

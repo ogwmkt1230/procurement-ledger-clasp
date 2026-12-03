@@ -64,3 +64,10 @@ test('confirm: 14日ルールの判定', () => {
   assert.strictEqual(isAwaitingConfirm(s, t, '2026/11/05', {}), false);
   assert.strictEqual(isAwaitingConfirm(Object.assign({}, s, { 品目テキスト: '', 数量: '' }), t, '', { SH: true }), false);
 });
+
+test('confirm: 開いたあとで別の所で確定されていたら止める（上書きしない）', () => {
+  const d = data();
+  const op = confirmView('SH-1', yunth, d).rows.map(r => ({ 出荷明細ID: r.出荷明細ID, 数量: r.数量, 品目テキスト: r.品目テキスト, 明細ID: r.明細ID, 紐付状態: r.紐付状態 }));
+  d.shipLines[0].明細ID = 'PO-Y-01'; d.shipLines[0].紐付状態 = '確定';
+  assert.strictEqual(confirmChanges('SH-1', [{ 出荷明細ID: 'SH-1-01', 明細ID: 'PO-Y-01' }], op, yunth, d).error, '台帳が更新されました。開き直してください');
+});

@@ -78,7 +78,7 @@
     var n = sels.filter(function (s) { return s.明細ID; }).length;
     if (!n) return showResult({ error: '結ぶ発注が1つも選ばれていません' });
     if (!confirm('便 ' + CONF.ship + ' の ' + n + ' 行を確定します。よろしいですか？')) return;
-    var opened = v.rows.map(function (r) { return { 出荷明細ID: r.出荷明細ID, 数量: r.数量, 品目テキスト: r.品目テキスト }; });
+    var opened = v.rows.map(function (r) { return { 出荷明細ID: r.出荷明細ID, 数量: r.数量, 品目テキスト: r.品目テキスト, 明細ID: r.明細ID, 紐付状態: r.紐付状態 }; });
     busy(btn, call('webConfirm', CONF.ship, sels, opened)).then(function (r) {
       if (showResult(r, r && r.ok ? r.confirmed + ' 行を確定しました。入荷予定もできています' : '')) return;
       confirmOpen();

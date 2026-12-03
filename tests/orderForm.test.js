@@ -79,3 +79,19 @@ test('orderForm: 担当外の発注・存在しない明細IDは直せない', (
   const f = editForm(); f.items[0].明細ID = 'PO-9-01';
   assert.ok(orderEditToChanges(f, current, yunth, masters).errors[0].includes('PO-9-01'));
 });
+
+const { orderAddKey } = require('../src/core/orderForm.js');
+test('orderForm: 画面が送らない列（メモ・行の支払条件・触っていない納期予定月）は変えない', () => {
+  const cur = current.map(r => Object.assign({}, r, { メモ: '移行: 管理No.12', 支払条件: 'T/T', 納期予定月: '未定' }));
+  const f = editForm({ 支払条件: 'L/C' });
+  f.items = cur.map(r => { const o = Object.assign({}, r); delete o.メモ; delete o.支払条件; delete o.納期予定月; return o; });
+  f.items[0].数量 = 20;
+  const r = orderEditToChanges(f, cur, yunth, masters);
+  assert.deepStrictEqual(r.changes, [{ 明細ID: 'PO-2612-002-01', changes: { 数量: 20, '金額(円)': 3000 } }]);
+});
+test('orderForm: 品目の追加のキーは発注IDと足す品目で決まる（二度押しの検出）', () => {
+  const f = editForm(); f.items.push(item({ 商品コード: 'C' }));
+  assert.strictEqual(orderAddKey('PO-2612-002', f), orderAddKey('PO-2612-002', JSON.parse(JSON.stringify(f))));
+  assert.notStrictEqual(orderAddKey('PO-2612-002', f), orderAddKey('PO-2612-003', f));
+  assert.strictEqual(orderAddKey('PO-2612-002', editForm()), '');
+});

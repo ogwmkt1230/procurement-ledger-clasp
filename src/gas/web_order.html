@@ -102,7 +102,7 @@
       '<td><input class="s" data-f="仕入先単位" value="' + h(r.仕入先単位) + '" oninput="orderCalc()" placeholder="箱など"></td>' +
       '<td><input class="n" data-f="入数" value="' + h(r.入数) + '" oninput="orderCalc()"></td>' +
       '<td><input class="n" data-f="数量" value="' + h(r.数量) + '" oninput="orderCalc()"><div class="muted" data-conv></div></td>' +
-      '<td><input type="month" data-f="納期予定月" value="' + h(due) + '"></td>' +
+      '<td><input type="month" data-f="納期予定月" data-orig="' + h(due) + '" value="' + h(due) + '">' + (r.明細ID && r.納期予定月 && !/^\d{4}-\d{2}$/.test(due) ? '<div class="muted">今：' + h(r.納期予定月) + '</div>' : '') + '</td>' +
       '<td><select data-f="通貨"><option value="">（上と同じ）</option>' + options(BOOT.enums.通貨, r.明細ID ? r.通貨 : '') + '</select> <input class="n" data-f="換算レート" placeholder="上と同じ" value="' + h(r.明細ID ? r.換算レート : '') + '" oninput="orderCalc()"></td>' +
       '<td class="num" data-amt></td>' +
       '<td>' + h(r.状態 || '新規') + (r.明細ID && !locked ? '<br><button onclick="orderStatus(\'' + h(r.明細ID) + '\',\'完了\', this)">完了</button> <button onclick="orderStatus(\'' + h(r.明細ID) + '\',\'取消\', this)">取消</button>' : '') + '</td>' +
@@ -118,8 +118,11 @@
   function orderItems() {
     return Array.prototype.map.call($('o-rows').querySelectorAll('tr'), function (tr) {
       var o = { 明細ID: tr.dataset.id };
-      tr.querySelectorAll('[data-f]').forEach(function (el) { o[el.dataset.f] = el.value.trim(); });
-      o.納期予定月 = o.納期予定月 ? o.納期予定月.replace('-', '/') : '';
+      tr.querySelectorAll('[data-f]').forEach(function (el) {
+        if (tr.dataset.id && el.dataset.orig !== undefined && el.value === el.dataset.orig) return; // 既存の行で触っていない欄は送らない（今の値のまま）
+        o[el.dataset.f] = el.value.trim();
+      });
+      if (o.納期予定月 !== undefined) o.納期予定月 = o.納期予定月 ? o.納期予定月.replace('-', '/') : '';
       return o;
     });
   }
