@@ -8,6 +8,12 @@ function migrateBrandPrompt() {
   var ids = JSON.parse(getConfig_('YOMI_IDS') || '{}');
   if (!ids[brand]) throw new Error('スクリプトプロパティ YOMI_IDS に ' + brand + ' のIDがありません');
   assertOwner_();
+  var ss = SpreadsheetApp.getActive();
+  var target = migrationTarget(ss.getId(), ss.getName(), getConfig_('PROD_LEDGER_ID'), brand);
+  if (target.isProd) {
+    var c = ui.prompt('移行先の確認（本番）', target.message, ui.ButtonSet.OK_CANCEL);
+    if (c.getSelectedButton() !== ui.Button.OK || !migrationConfirmed(true, c.getResponseText())) { ui.alert('移行を取りやめました。'); return; }
+  } else if (ui.alert('移行先の確認', target.message, ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
   var lock = LockService.getDocumentLock();
   if (!lock.tryLock(30000)) throw new Error('ほかの処理が実行中です');
   var r;
