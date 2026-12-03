@@ -14,11 +14,11 @@
 | 台帳のscriptId | `1ij-SeU5qpatvSX2pL5POo6qwpS4_OT8h79fBikV2x0aB6cBGh7Iq28zc` |
 | NX受け取りフォルダ | https://drive.google.com/drive/folders/1n-qDT5yyesk04PaL-a8RNuvU52rOF10h （24日付スケジュール表は取り込み済みで `処理済` にある） |
 | 通関書類等フォルダ | https://drive.google.com/drive/folders/1bm51Cv0cWuOyjfmklHcrizNeVYisNH1f |
-| 旧ヨミ表 | Yunth `1r31h7SiivdWty_WBLc91dtxLBS4MNzMhRd7f0AaAkZ8` / Brighte `1aYrcWPM5viVCFoyAUSEp8paZoVOixtrkINOtQ1AsCUk` / Straine `1BFmgwQhsFVVec8r9TrKHMDb4qpUz-3sOvXgdfwcWkMk` |
+| 旧ヨミ表 | Yunth `1r31h7SiivdWty_WBLc91dtxLBS4MNzMhRd7f0AaAkZ8` / Brighte `1aYrcWPM5viVCFoyAUSEp8paZoVOixtrkINOtQ1AsCUk` / Straine `1BFmgwQhsFVVec8r9TrKHMDb4qpUz-3sOvXgdfwcWkMk` / LOEM `1LPhn3OIwWb5sRFyBmaKnYEURSgeJfqzDrtzMbJw5bfs`（LOEM は自動で移行しない。下の「業務上の前提」） |
 | 04.商品入荷（めぐさん） | https://docs.google.com/spreadsheets/d/1sNr9eDCNYWC5J5Q15CrbTvzILR5DzHvUzuSkVNQ4LSw/edit |
 | 04のscriptId | `1gZEpbqo2HtM_kMPmBIHVg6W0HU_QXxAcQY9YzgXgU3yj0J_CxLX0ob3-` |
 | 予行演習3のコピー | https://docs.google.com/spreadsheets/d/1kn_2sg2UvRK5jQE_xF84gYcFKu-s3LHIhPo_bycorqk/edit （2026-12-02 に移行を実行済み。次の予行演習で作り直したら消す） |
-| 商品担当への確認依頼 | https://docs.google.com/spreadsheets/d/1SHa_JwfrC8m-KDVNOQrRp7coeUv9Zgo5tsw6e2h8Ucc/edit （予行演習3から作った77行。A 発注日なし／B 数字が読めず移さなかった／C 移したが納期が過ぎている／D 単価なし） |
+| 商品担当への確認依頼 | https://docs.google.com/spreadsheets/d/1SHa_JwfrC8m-KDVNOQrRp7coeUv9Zgo5tsw6e2h8Ucc/edit （予行演習3から作った89行。A 発注日なし／B 数字が読めず移さなかった／C 移したが納期が過ぎている／D 単価なし／E LOEM 未完了かも） |
 
 ## 済んでいること
 
@@ -78,6 +78,7 @@
 - IMINE のヨミ表「支払い前金」の「11/4送金：26,400箱」は入荷ではなく送金記録 → 支払として移行
 - 数量は倉庫で数える単位。外貨の明細は行ごとに換算レートを持つ
 - 対象は Yunth・Brighte・Straine・LOEM。PROTEIN は 04 に残す
+- LOEM のヨミ表（2026-12-03 に見つけた）は未納品の列がなく、分納の状況はメモの文章（「残り2680」「一部到着」など）にしかないので、自動で移行しない。終わっていなさそうな12行を確認依頼の区分 E に入れ、LOEM の担当に残数を書いてもらい、切替で手で入れる
 - 入荷はすべて倉庫でめぐさんが記録、支払実績は商品担当が書く
 - 入荷予定はコンテナ（出荷明細1行）ごと
 - 質問はまことさんに選択肢形式で、日本語で聞く
