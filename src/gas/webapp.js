@@ -9,13 +9,18 @@ var WEB_NO_STAFF_MSG_ = '担当マスタに登録がありません。まこと�
 var WEB_BUSY_MSG_ = 'ほかの処理が実行中です。少し待ってから押し直してください';
 
 function doGet() {
-  return HtmlService.createTemplateFromFile('web_index').evaluate()
+  return HtmlService.createTemplateFromFile(webFileName_('web_index')).evaluate()
     .setTitle('統合台帳 入力')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 /** HTML の部品を読み込む（web_index から <?!= include_('web_order') ?> で使う）。 */
-function include_(name) { return HtmlService.createHtmlOutputFromFile(name).getContent(); }
+function include_(name) { return HtmlService.createHtmlOutputFromFile(webFileName_(name)).getContent(); }
+
+/** clasp は src/gas/web_index.html を「gas/web_index」の名前で置く。どちらの名前でも引けるようにする。 */
+function webFileName_(name) {
+  try { HtmlService.createHtmlOutputFromFile('gas/' + name); return 'gas/' + name; } catch (e) { return name; }
+}
 
 /** 画面に返す値を JSON にできる形にする。日付は 'YYYY/MM/DD'（google.script.run は Date を返せない）。 */
 function webOut_(v) {
@@ -122,6 +127,19 @@ function webOpenOrder(orderId) {
   });
 }
 
+/** 登録の前の確認画面。シートと同じルールで金額・会計区分を出す（書かない）。直すときは、直せるかも確かめる。 */
+function webPreviewOrder(form) {
+  return webRead_(function (p) {
+    var m = webMasters_();
+    if (form.発注ID) {
+      var e = orderEditToChanges(form, readObjects_('input'), p, m);
+      if (e.errors.length) return { errors: e.errors };
+    }
+    var r = orderFormToRows(form, p, m, [], new Date());
+    return { rows: r.rows, errors: r.errors };
+  });
+}
+
 /** 新しい発注を登録する。必ず新しい発注ID。同じ内容を10分以内にもう一度送ったら止める（二度押し・二つのタブ）。 */
 function webSaveOrder(form) {
   return webWrite_(function (p) {
@@ -184,13 +202,13 @@ function webConfirmData_() {
 
 function webShipmentsToConfirm() { return webRead_(function (p) { return shipmentsToConfirm(p, webConfirmData_()); }); }
 
-/** 便を開く。候補の明細の品名・納期も添える（画面で選ぶため）。担当ブランドの発注中の明細も選び直し用に返す。 */
+/** 便を開く。候補の明細の品名・納期も添える（画面で選ぶため）。担当ブランドの（取消でない）明細も選び直し用に返す。 */
 function webConfirmView(shipId) {
   return webRead_(function (p) {
     var data = webConfirmData_();
     var v = confirmView(shipId, p, data);
     var backlog = computeBacklog(data.lines, data.receipts);
-    v.明細 = data.lines.filter(function (l) { return l.状態 === '発注中' && canSeeBrand(p, l.ブランド); }).map(function (l) {
+    v.明細 = data.lines.filter(function (l) { return l.状態 !== '取消' && canSeeBrand(p, l.ブランド); }).map(function (l) {
       var b = backlog.get(l.明細ID);
       return { 明細ID: l.明細ID, ブランド: l.ブランド, 仕入先コード: l.仕入先コード, 品名: l.品名, 納期予定月: dueMonthKey(l.納期予定月), 残: b ? b.remaining : 0 };
     });

@@ -1,0 +1,169 @@
+<div class="row">
+  <button class="primary" onclick="orderNew()">新しい発注</button>
+  <label>発注を開く<select id="o-list" onchange="clearMsg(); orderLoad(this.value)"></select></label>
+  <label><span><input type="checkbox" id="o-only" checked onchange="orderRefreshList()"> 発注中だけ</span></label>
+</div>
+
+<div class="panel" id="o-form">
+  <h2 id="o-title">新しい発注</h2>
+  <div class="row">
+    <label>ブランド<select id="o-brand" onchange="orderSupplierOptions()"></select></label>
+    <label>仕入先<select id="o-sup" onchange="orderSupplierChanged()"></select></label>
+    <label>発注日<input type="date" id="o-date"></label>
+    <label>稟議AP<input id="o-ap" class="s"></label>
+    <label>通貨<select id="o-cur" onchange="orderCalc()"></select></label>
+    <label>換算レート<input id="o-rate" class="n" oninput="orderCalc()"></label>
+    <label>支払条件<input id="o-terms" class="s"></label>
+  </div>
+  <p class="muted">通貨・換算レート・支払条件は全品目の初期値です。品目ごとに違うときは品目の行で直してください。数量は倉庫で数える単位で入れます。</p>
+  <datalist id="o-items"></datalist>
+  <table>
+    <thead><tr><th>商品（コードか品名）</th><th>品名</th><th>種別</th><th class="num">単価</th><th>仕入先単位</th><th class="num">入数</th><th class="num">数量</th><th>納期予定月</th><th>通貨／レート（行ごと）</th><th class="num">金額(円)見込み</th><th>状態</th><th></th></tr></thead>
+    <tbody id="o-rows"></tbody>
+  </table>
+  <div class="row">
+    <button onclick="orderAddRow()">品目を足す</button>
+    <button class="primary" id="o-check" onclick="orderCheck(this)">確認する</button>
+  </div>
+  <div id="o-preview" class="hidden panel">
+    <h2>この内容で登録します</h2>
+    <div id="o-preview-body"></div>
+    <div class="row"><button onclick="$('o-preview').classList.add('hidden')">戻って直す</button><button class="primary" id="o-save" onclick="orderSave(this)">登録する</button></div>
+  </div>
+</div>
+
+<script>
+  var ORDER = { id: '', rows: [] };
+
+  function orderOpen() {
+    if (!$('o-brand').options.length) {
+      $('o-brand').innerHTML = options(BOOT.brands);
+      $('o-cur').innerHTML = options(BOOT.enums.通貨);
+      $('o-items').innerHTML = BOOT.items.map(function (i) { return '<option value="' + h(i.商品コード) + '">' + h(i.品名) + '</option>'; }).join('');
+      orderNew();
+    }
+    orderRefreshList();
+  }
+  function orderRefreshList() {
+    call('webListOrders', { 状態: $('o-only').checked ? '発注中' : '' }).then(function (list) {
+      if (list && list.error) return showResult(list);
+      $('o-list').innerHTML = '<option value="">（選ぶ）</option>' + list.map(function (o) {
+        return '<option value="' + h(o.発注ID) + '">' + h(o.発注ID + ' ' + o.ブランド + ' ' + o.仕入先コード + ' ' + (o.発注日 || '') + ' ' + o.品目.slice(0, 2).join('・') + (o.品目.length > 2 ? ' ほか' : '')) + '</option>';
+      }).join('');
+    });
+  }
+  function orderSupplierOptions(sel) {
+    var b = $('o-brand').value;
+    var list = BOOT.suppliers.filter(function (s) { return !s.ブランド || String(s.ブランド).split('|').map(function (x) { return x.trim(); }).indexOf(b) >= 0; });
+    $('o-sup').innerHTML = '<option value="">（選ぶ）</option>' + options(list.map(function (s) { return { v: s.仕入先コード, t: s.仕入先コード + ' ' + (s.仕入先名 || '') }; }), sel || '');
+  }
+  function orderSupplierChanged() {
+    var s = BOOT.suppliers.filter(function (x) { return x.仕入先コード === $('o-sup').value; })[0];
+    if (s && !ORDER.id) { if (s.通貨) $('o-cur').value = s.通貨; if (s.支払条件) $('o-terms').value = s.支払条件; }
+    orderCalc();
+  }
+  function orderNew() {
+    ORDER = { id: '', rows: [] };
+    $('o-title').textContent = '新しい発注';
+    $('o-list').value = '';
+    $('o-brand').disabled = false;
+    orderSupplierOptions();
+    $('o-date').value = today(); $('o-ap').value = ''; $('o-cur').value = '円'; $('o-rate').value = ''; $('o-terms').value = '';
+    $('o-rows').innerHTML = '';
+    $('o-preview').classList.add('hidden');
+    orderAddRow();
+  }
+  function orderLoad(id) {
+    if (!id) return;
+    call('webOpenOrder', id).then(function (o) {
+      if (o.error) return showResult(o);
+      var r0 = o.rows[0];
+      ORDER = { id: id, rows: o.rows };
+      $('o-title').textContent = '発注 ' + id + ' を直す';
+      $('o-brand').value = r0.ブランド; $('o-brand').disabled = true;
+      orderSupplierOptions(r0.仕入先コード);
+      $('o-date').value = toInputDate(r0.発注日); $('o-ap').value = r0.稟議AP || ''; $('o-cur').value = r0.通貨 || '円'; $('o-rate').value = r0.換算レート || ''; $('o-terms').value = r0.支払条件 || '';
+      $('o-rows').innerHTML = '';
+      o.rows.forEach(function (r) { orderAddRow(r); });
+      $('o-preview').classList.add('hidden');
+    });
+  }
+  function orderAddRow(r) {
+    r = r || {};
+    var tr = document.createElement('tr');
+    tr.dataset.id = r.明細ID || '';
+    var due = String(r.納期予定月 || '').replace(/^(\d{4})\D(\d{1,2}).*$/, function (_, y, m) { return y + '-' + ('0' + m).slice(-2); });
+    var locked = r.状態 && r.状態 !== '発注中';
+    tr.innerHTML =
+      '<td><input list="o-items" class="s" data-f="商品コード" value="' + h(r.商品コード) + '" onchange="orderItemPicked(this)"></td>' +
+      '<td><input data-f="品名" value="' + h(r.品名) + '"></td>' +
+      '<td><select data-f="種別">' + options([''].concat(BOOT.enums.種別), r.種別 || '') + '</select></td>' +
+      '<td><input class="n" data-f="単価" value="' + h(r.単価) + '" oninput="orderCalc()"></td>' +
+      '<td><input class="s" data-f="仕入先単位" value="' + h(r.仕入先単位) + '" oninput="orderCalc()" placeholder="箱など"></td>' +
+      '<td><input class="n" data-f="入数" value="' + h(r.入数) + '" oninput="orderCalc()"></td>' +
+      '<td><input class="n" data-f="数量" value="' + h(r.数量) + '" oninput="orderCalc()"><div class="muted" data-conv></div></td>' +
+      '<td><input type="month" data-f="納期予定月" value="' + h(due) + '"></td>' +
+      '<td><select data-f="通貨"><option value="">（上と同じ）</option>' + options(BOOT.enums.通貨, r.明細ID ? r.通貨 : '') + '</select> <input class="n" data-f="換算レート" placeholder="上と同じ" value="' + h(r.明細ID ? r.換算レート : '') + '" oninput="orderCalc()"></td>' +
+      '<td class="num" data-amt></td>' +
+      '<td>' + h(r.状態 || '新規') + (r.明細ID && !locked ? '<br><button onclick="orderStatus(\'' + h(r.明細ID) + '\',\'完了\', this)">完了</button> <button onclick="orderStatus(\'' + h(r.明細ID) + '\',\'取消\', this)">取消</button>' : '') + '</td>' +
+      '<td>' + (r.明細ID ? '' : '<button onclick="this.closest(\'tr\').remove(); orderCalc()">消す</button>') + '</td>';
+    $('o-rows').appendChild(tr);
+    orderCalc();
+  }
+  function orderItemPicked(inp) {
+    var it = BOOT.items.filter(function (i) { return i.商品コード === inp.value; })[0];
+    var name = inp.closest('tr').querySelector('[data-f="品名"]');
+    if (it && !name.value) name.value = it.品名;
+  }
+  function orderItems() {
+    return Array.prototype.map.call($('o-rows').querySelectorAll('tr'), function (tr) {
+      var o = { 明細ID: tr.dataset.id };
+      tr.querySelectorAll('[data-f]').forEach(function (el) { o[el.dataset.f] = el.value.trim(); });
+      o.納期予定月 = o.納期予定月 ? o.納期予定月.replace('-', '/') : '';
+      return o;
+    });
+  }
+  /** 入数の換算と、金額の見込み（確定の値は「確認する」でサーバーが出す）。 */
+  function orderCalc() {
+    $('o-rows').querySelectorAll('tr').forEach(function (tr) {
+      var g = function (f) { return tr.querySelector('[data-f="' + f + '"]').value.trim(); };
+      var q = num(g('数量')), per = num(g('入数')), price = num(g('単価'));
+      var cur = g('通貨') || $('o-cur').value, rate = cur === '円' ? 1 : num(g('換算レート') || $('o-rate').value);
+      tr.querySelector('[data-conv]').textContent = q !== null && per ? '＝ ' + fmt(Math.round(q / per * 100) / 100) + ' ' + (g('仕入先単位') || '仕入先単位') : '';
+      var unit = per ? price / per : price;
+      tr.querySelector('[data-amt]').textContent = q !== null && price !== null && rate ? fmt(Math.round(unit * q * rate)) : '';
+    });
+  }
+  function orderForm() {
+    return { 発注ID: ORDER.id, ブランド: $('o-brand').value, 仕入先コード: $('o-sup').value, 発注日: $('o-date').value, 稟議AP: $('o-ap').value.trim(), 通貨: $('o-cur').value, 換算レート: $('o-rate').value.trim(), 支払条件: $('o-terms').value.trim(), items: orderItems() };
+  }
+  function orderCheck(btn) {
+    clearMsg();
+    var f = orderForm();
+    busy(btn, call('webPreviewOrder', f)).then(function (r) {
+      if (showResult(r)) return;
+      $('o-preview-body').innerHTML = '<p>' + h(f.ブランド + '／' + f.仕入先コード + '／発注日 ' + f.発注日 + (f.稟議AP ? '／' + f.稟議AP : '')) + (ORDER.id ? '（' + h(ORDER.id) + ' を直す）' : '（新しい発注IDになります）') + '</p>' +
+        '<table><tr><th>品名</th><th>種別</th><th class="num">数量</th><th>通貨</th><th class="num">レート</th><th class="num">金額(円)</th><th>会計区分</th><th>納期予定月</th></tr>' +
+        r.rows.map(function (x) { return '<tr><td>' + h(x.品名 || x.商品コード) + '</td><td>' + h(x.種別) + '</td><td class="num">' + fmt(x.数量) + '</td><td>' + h(x.通貨) + '</td><td class="num">' + h(x.換算レート) + '</td><td class="num">' + fmt(x['金額(円)']) + '</td><td>' + h(x.会計区分) + '</td><td>' + h(x.納期予定月) + '</td></tr>'; }).join('') + '</table>';
+      $('o-preview').classList.remove('hidden');
+    });
+  }
+  function orderSave(btn) {
+    var f = orderForm(), editing = !!ORDER.id;
+    var p = editing ? call('webEditOrder', ORDER.id, f) : call('webSaveOrder', f);
+    busy(btn, p).then(function (r) {
+      if (showResult(r, (editing ? '直しました：' : '登録しました：') + (r && r.発注ID || ''))) return;
+      $('o-preview').classList.add('hidden');
+      orderRefreshList();
+      orderLoad(r.発注ID);
+    });
+  }
+  function orderStatus(lineId, status, btn) {
+    if (!confirm(lineId + ' を「' + status + '」にします。よろしいですか？')) return;
+    busy(btn, call('webSetStatus', lineId, status)).then(function (r) {
+      if (showResult(r, lineId + ' を「' + status + '」にしました')) return;
+      orderLoad(ORDER.id);
+      orderRefreshList();
+    });
+  }
+</script>
