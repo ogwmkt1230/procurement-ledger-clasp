@@ -101,3 +101,20 @@ test('views: 突合エラー 確定の出荷明細と結びつかない入荷は
   assert.ok(rows[1][2].includes('SH1-02') && !rows[1][2].includes('実績'), rows[1][2]);
   assert.ok(rows[2][2].includes('出荷明細IDが無い'), rows[2][2]);
 });
+
+test('views: 納期予定月がシートで日付に変わっていても、月ごとに分かれる', () => {
+  const ls = [
+    { 明細ID: 'A', ブランド: 'Yunth', 会計区分: '商品原価', 単価: 10, 数量: 10, 通貨: '円', 納期予定月: new Date(2026, 11, 1) },
+    { 明細ID: 'B', ブランド: 'Yunth', 会計区分: '商品原価', 単価: 10, 数量: 10, 通貨: '円', 納期予定月: new Date(2027, 1, 1) },
+    { 明細ID: 'C', ブランド: 'Yunth', 会計区分: '商品原価', 単価: 10, 数量: 10, 通貨: '円', 納期予定月: '2026/12' },
+  ];
+  const v = viewBacklogByMonth(ls, computeBacklog(ls, []));
+  assert.deepStrictEqual(v.headers, ['ブランド', '会計区分', '2026/12', '2027/02']);
+  assert.deepStrictEqual(v.rows[0], ['Yunth', '商品原価', 200, 100]);
+});
+test('views: V_ヨミ表と V_入荷予定の納期予定月は「YYYY年M月」（シートで日付に化けない）', () => {
+  const ls = [{ 明細ID: 'A', 数量: 1, 単価: 1, 通貨: '円', 納期予定月: new Date(2026, 11, 1) }];
+  assert.strictEqual(viewYomi(ls, computeBacklog(ls, []), [])[ 'rows'][0][10], '2026年12月');
+  const r = viewReceiptPlan([{ 明細ID: 'A', 予定数: 1, 入荷予定日: '' }], ls, []);
+  assert.strictEqual(r.rows[0][0], '2026年12月');
+});

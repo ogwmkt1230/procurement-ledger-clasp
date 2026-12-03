@@ -1,13 +1,14 @@
 if (typeof module !== 'undefined') {
   var lineAmountJpy = require('./orders.js').lineAmountJpy;
+  var dueMonthKey = require('./orders.js').dueMonthKey;
   var shipmentStage = require('./shipments.js').shipmentStage;
   var receiptLinkIssues = require('./shipments.js').receiptLinkIssues;
 }
 
 function d_(v) { if (!v) return null; var d = v instanceof Date ? v : new Date(v); return isNaN(d.getTime()) ? null : d; }
 function jpMonth_(d) { return d ? d.getFullYear() + '年' + (d.getMonth() + 1) + '月' : ''; }
-function slashMonthToJp_(s) { var m = String(s || '').match(/(\d{4})\D+(\d{1,2})/); return m ? m[1] + '年' + Number(m[2]) + '月' : ''; }
-function normMonth_(s) { var m = String(s || '').match(/(\d{4})\D+(\d{1,2})/); return m ? m[1] + '/' + ('0' + m[2]).slice(-2) : '未定'; }
+function slashMonthToJp_(s) { var k = dueMonthKey(s); return k ? k.slice(0, 4) + '年' + Number(k.slice(5)) + '月' : ''; }
+function normMonth_(s) { return dueMonthKey(s) || '未定'; }
 
 function paymentStatus_(line, payments) {
   var mine = payments.filter(function (p) { return p.明細ID ? p.明細ID === line.明細ID : p.発注ID === line.発注ID; });
@@ -21,7 +22,7 @@ function viewYomi(lines, backlog, payments) {
     var b = backlog.get(l.明細ID) || { ordered: 0, received: 0, remaining: 0, errors: [] };
     var p = paymentStatus_(l, payments || []);
     var st = l.状態 === '取消' ? '取消' : b.remaining === 0 && p.allPaid ? '完了' : '発注中';
-    return [l.ブランド, l.仕入先コード, l.発注ID, l.明細ID, l.種別, l.品名, b.ordered, b.received, b.remaining, lineAmountJpy(l), l.納期予定月, p.text, st, b.errors.join(' / ')];
+    return [l.ブランド, l.仕入先コード, l.発注ID, l.明細ID, l.種別, l.品名, b.ordered, b.received, b.remaining, lineAmountJpy(l), slashMonthToJp_(l.納期予定月) || (l.納期予定月 || ''), p.text, st, b.errors.join(' / ')];
   });
   rows.sort(function (a, b) { return String(a[0] + a[1] + a[3]).localeCompare(String(b[0] + b[1] + b[3])); });
   return { headers: headers, rows: rows };
