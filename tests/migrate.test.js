@@ -311,3 +311,20 @@ test('migrate: ログの品名欄は管理No.がなければ品名だけ、改�
   const r = fx.straine.rows[1].slice(); r[1] = ''; r[3] = 'シャンプー\n本体';
   assert.deepStrictEqual(planTab([r], fx.straine.header, S).logs[0], ['シャンプー 本体', '移さず: 納期経過（2026/01）']);
 });
+
+const { migrationTarget, migrationConfirmed } = require('../src/core/migrate.js');
+test('migrate: 本番の台帳かコピーかを名前つきで知らせる', () => {
+  const prod = migrationTarget('PROD', '統合台帳', 'PROD', 'Yunth');
+  assert.strictEqual(prod.isProd, true);
+  assert.match(prod.message, /本番/); assert.match(prod.message, /『統合台帳』/); assert.match(prod.message, /Yunth/);
+  const copy = migrationTarget('COPY', '【予行演習3】統合台帳', 'PROD', 'Yunth');
+  assert.strictEqual(copy.isProd, false);
+  assert.match(copy.message, /コピー/); assert.match(copy.message, /『【予行演習3】統合台帳』/);
+});
+test('migrate: 本番は「本番」と打たないと進まない。コピーは OK だけでよい', () => {
+  assert.deepStrictEqual([migrationConfirmed(true, '本番'), migrationConfirmed(true, ' 本番 '), migrationConfirmed(true, ''), migrationConfirmed(true, 'はい')], [true, true, false, false]);
+  assert.strictEqual(migrationConfirmed(false, ''), true);
+});
+test('migrate: 本番のIDが分からないときは本番とみなす（安全側）', () => {
+  assert.strictEqual(migrationTarget('X', '統合台帳', '', 'Yunth').isProd, true);
+});

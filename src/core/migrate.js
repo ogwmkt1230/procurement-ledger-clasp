@@ -256,4 +256,22 @@ function reconcileSummary(totals, ledgerRemaining) {
   return { ok: r.ok, diff: r.diff, text: text };
 }
 
-if (typeof module !== 'undefined') module.exports = { alreadyMigrated: alreadyMigrated, detectLayout: detectLayout, parseDueMonth: parseDueMonth, windowDate_: windowDate_, parseRemittances_: parseRemittances_, mapYomiRow: mapYomiRow, inferKind: inferKind, isCancelled_: isCancelled_, selectOpenRows: selectOpenRows, reconcileBrand: reconcileBrand, planTab: planTab, reconcileSummary: reconcileSummary };
+/**
+ * 移行先の台帳が本番かコピー（予行演習）かを、台帳の名前つきで知らせる文を作る。本番のIDが分からないときは本番とみなす（安全側）。
+ * 予行演習で本番とコピーを取り違え、本番で移行してしまったことがある（2026-12-02）。
+ */
+function migrationTarget(activeId, activeName, prodId, brand) {
+  var isProd = !prodId || activeId === prodId;
+  var where = '『' + activeName + '』（' + (isProd ? '本番の台帳' : 'コピー・予行演習') + '）';
+  var message = isProd
+    ? where + 'に ' + brand + ' を移行します。本番で移行すると、やり直すには手で消す必要があります。\n本番で移行してよければ「本番」と入力してください。'
+    : where + 'に ' + brand + ' を移行します。よろしければ OK を押してください。';
+  return { isProd: isProd, message: message };
+}
+
+/** 本番では「本番」と打ったときだけ進める。コピーでは OK だけでよい。 */
+function migrationConfirmed(isProd, typed) {
+  return !isProd || String(typed || '').trim() === '本番';
+}
+
+if (typeof module !== 'undefined') module.exports = { migrationTarget: migrationTarget, migrationConfirmed: migrationConfirmed, alreadyMigrated: alreadyMigrated, detectLayout: detectLayout, parseDueMonth: parseDueMonth, windowDate_: windowDate_, parseRemittances_: parseRemittances_, mapYomiRow: mapYomiRow, inferKind: inferKind, isCancelled_: isCancelled_, selectOpenRows: selectOpenRows, reconcileBrand: reconcileBrand, planTab: planTab, reconcileSummary: reconcileSummary };
