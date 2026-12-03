@@ -33,5 +33,13 @@ jobs:
         run: |
           grep -q '"Asia/Tokyo"' src/appsscript.json
           grep -q '"serviceId": "drive"' src/appsscript.json
+          grep -q '"executeAs": "USER_DEPLOYING"' src/appsscript.json
       - name: clasp push
         run: npx --yes @google/clasp@3 push --force
+      # 入力画面（Web アプリ）は、最初のデプロイ（URL を作る）をまことさんが1回だけ手で行い、その ID をリポジトリ変数 WEBAPP_DEPLOYMENT_ID に入れる。
+      # 変数があれば、同じデプロイを新しいバージョンに更新する（URL は変わらない）。無ければ何もしない
+      - name: Update web app deployment
+        if: ${{ vars.WEBAPP_DEPLOYMENT_ID != '' }}
+        env:
+          WEBAPP_DEPLOYMENT_ID: ${{ vars.WEBAPP_DEPLOYMENT_ID }}
+        run: npx --yes @google/clasp@3 deploy --deploymentId "$WEBAPP_DEPLOYMENT_ID" --description "main $GITHUB_SHA"

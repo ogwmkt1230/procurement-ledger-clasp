@@ -1,0 +1,61 @@
+<div class="row">
+  <label>発注を選ぶ<select id="p-order" onchange="paymentLoad()" style="min-width:420px"></select></label>
+  <button onclick="paymentOpen()">一覧を読み直す</button>
+</div>
+
+<div class="panel hidden" id="p-view">
+  <h2 id="p-title"></h2>
+  <table>
+    <thead><tr><th>支払ID</th><th>区分</th><th>予定日</th><th class="num">金額外貨</th><th class="num">金額円</th><th>送金日</th><th></th></tr></thead>
+    <tbody id="p-rows"></tbody>
+  </table>
+  <h2>支払予定を足す</h2>
+  <div class="row">
+    <label>区分<select id="p-kind"></select></label>
+    <label>予定日<input type="date" id="p-date"></label>
+    <label>金額外貨<input class="n" id="p-fx"></label>
+    <label>金額円<input class="n" id="p-yen"></label>
+    <button class="primary" onclick="paymentAdd(this)">足す</button>
+  </div>
+</div>
+
+<script>
+  function paymentOpen() {
+    if (!$('p-kind').options.length) $('p-kind').innerHTML = options(BOOT.enums.支払区分);
+    var cur = $('p-order').value;
+    call('webListOrders', {}).then(function (list) {
+      if (list && list.error) return showResult(list);
+      $('p-order').innerHTML = '<option value="">（選ぶ）</option>' + options(list.map(function (o) { return { v: o.発注ID, t: o.発注ID + ' ' + o.ブランド + ' ' + o.仕入先コード + ' ' + (o.発注日 || '') + ' ' + o.品目.slice(0, 2).join('・') }; }), cur);
+      if (cur) paymentLoad(true);
+    });
+  }
+  function paymentLoad(keepMsg) {
+    var id = $('p-order').value;
+    if (!keepMsg) clearMsg();
+    if (!id) return $('p-view').classList.add('hidden');
+    call('webPaymentView', id).then(function (v) {
+      if (v.error) return showResult(v);
+      $('p-view').classList.remove('hidden');
+      $('p-title').textContent = '発注 ' + id + '（' + v.発注.ブランド + ' ' + v.発注.仕入先コード + (v.発注.稟議AP ? '、' + v.発注.稟議AP : '') + (v.発注.通貨 ? '、' + v.発注.通貨 : '') + '）';
+      $('p-rows').innerHTML = v.rows.length ? v.rows.map(function (p) {
+        return '<tr><td>' + h(p.支払ID) + '</td><td>' + h(p.区分) + '</td><td>' + h(p.予定日) + '</td><td class="num">' + fmt(p.金額外貨) + '</td><td class="num">' + fmt(p.金額円) + '</td>' +
+          '<td><input type="date" data-pay="' + h(p.支払ID) + '" value="' + h(toInputDate(p.送金日)) + '"></td><td><button onclick="paymentRemit(\'' + h(p.支払ID) + '\', this)">送金日を保存</button></td></tr>';
+      }).join('') : '<tr><td colspan="7" class="muted">支払はまだありません</td></tr>';
+    });
+  }
+  function paymentAdd(btn) {
+    var f = { 発注ID: $('p-order').value, 区分: $('p-kind').value, 予定日: $('p-date').value, 金額外貨: $('p-fx').value.trim(), 金額円: $('p-yen').value.trim() };
+    busy(btn, call('webAddPayment', f)).then(function (r) {
+      if (showResult(r, r && r.ok ? r.支払ID + ' を足しました' : '')) return;
+      $('p-fx').value = ''; $('p-yen').value = '';
+      paymentLoad(true);
+    });
+  }
+  function paymentRemit(id, btn) {
+    var v = $('p-rows').querySelector('[data-pay="' + id + '"]').value;
+    busy(btn, call('webRemit', id, v)).then(function (r) {
+      if (showResult(r, id + (v ? ' の送金日を ' + v + ' にしました' : ' の送金日を空にしました'))) return;
+      paymentLoad(true);
+    });
+  }
+</script>

@@ -65,5 +65,7 @@ function protectColumns_(sh, key) {
 function ensureTriggers_() {
   var names = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
   if (names.indexOf('renderViews') < 0) ScriptApp.newTrigger('renderViews').timeBased().everyHours(1).create();
+  // 毎朝の Slack 通知（平日 9:30。土日は sendMorningAlerts の中で飛ばす）
+  if (names.indexOf('sendMorningAlerts') < 0) ScriptApp.newTrigger('sendMorningAlerts').timeBased().atHour(9).nearMinute(30).everyDays(1).inTimezone('Asia/Tokyo').create();
   if (names.indexOf('onEditInstalled') < 0) ScriptApp.newTrigger('onEditInstalled').forSpreadsheet(SpreadsheetApp.getActive()).onEdit().create();
 }

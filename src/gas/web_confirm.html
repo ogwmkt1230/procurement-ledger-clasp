@@ -1,0 +1,95 @@
+<h2>確定待ちの便</h2>
+<p class="muted">担当ブランドの、まだ発注と結んでいない品目がある便です。便を開くと、各品目に候補1位の発注が選ばれています。</p>
+<div class="row"><button onclick="confirmOpen()">一覧を読み直す</button></div>
+<table class="list"><thead><tr><th>便ID</th><th>発地</th><th>shipper</th><th>ETA</th><th>配達予定日</th><th class="num">未確定の行</th></tr></thead><tbody id="c-ships"></tbody></table>
+
+<div class="panel hidden" id="c-view">
+  <h2 id="c-title"></h2>
+  <table>
+    <thead><tr><th>出荷明細ID</th><th>コンテナ</th><th>品目</th><th class="num">数量</th><th>配達予定日</th><th>配達先</th><th>結ぶ発注</th><th class="num">発注の残</th></tr></thead>
+    <tbody id="c-rows"></tbody>
+  </table>
+  <h2>品目ごとの合計</h2>
+  <table><thead><tr><th>明細ID</th><th>品名</th><th class="num">この便の合計</th><th class="num">発注の残</th><th></th></tr></thead><tbody id="c-totals"></tbody></table>
+  <div class="row"><button class="primary" id="c-go" onclick="confirmGo(this)">この便をまとめて確定</button></div>
+  <h2>確定済みの行（やり直し）</h2>
+  <p class="muted">外すと未紐付に戻ります。別の発注に付け替えるときは、外してから上で選び直してください。</p>
+  <table><thead><tr><th>出荷明細ID</th><th>コンテナ</th><th>品目</th><th class="num">数量</th><th>結んでいる発注</th><th></th></tr></thead><tbody id="c-done"></tbody></table>
+</div>
+
+<script>
+  var CONF = { ship: '', view: null };
+
+  function confirmOpen() {
+    call('webShipmentsToConfirm').then(function (list) {
+      if (list && list.error) return showResult(list);
+      $('c-ships').innerHTML = list.length ? list.map(function (s) {
+        return '<tr><td><button class="link" onclick="confirmShow(\'' + h(s.便ID) + '\')">' + h(s.便ID) + '</button></td><td>' + h(s.発地) + '</td><td>' + h(s.shipper) + '</td><td>' + h(s.ETA) + '</td><td>' + h(s.配達予定日) + '</td><td class="num">' + s.行数 + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="muted">確定待ちの便はありません</td></tr>';
+    });
+    if (CONF.ship) confirmShow(CONF.ship, true);
+  }
+
+  function confirmShow(shipId, keepMsg) {
+    if (!keepMsg) clearMsg();
+    CONF.ship = shipId;
+    Promise.all([call('webConfirmView', shipId), call('webConfirmedLines', shipId)]).then(function (res) {
+      var v = res[0], done = res[1];
+      if (v.error) return showResult(v);
+      CONF.view = v;
+      $('c-view').classList.remove('hidden');
+      $('c-title').textContent = '便 ' + shipId + '（' + (v.便.shipper || '') + ' ' + (v.便.発地 || '') + (v.便.ETA ? '、ETA ' + v.便.ETA : '') + '）';
+      $('c-rows').innerHTML = v.rows.length ? v.rows.map(function (r, i) {
+        var cands = r.候補.map(function (c) { return { v: c.明細ID, t: '候補 ' + c.明細ID + '（' + c.score + '点：' + c.reasons.join('・') + '）' }; });
+        var others = v.明細.filter(function (l) { return !r.候補.some(function (c) { return c.明細ID === l.明細ID; }); })
+          .map(function (l) { return { v: l.明細ID, t: l.明細ID + ' ' + l.品名 + '（' + l.仕入先コード + '、納期 ' + (l.納期予定月 || '-') + '、残 ' + l.残 + '）' }; });
+        return '<tr><td>' + h(r.出荷明細ID) + '</td><td>' + h(r.コンテナNO) + '</td><td>' + h(r.品目テキスト) + '</td><td class="num">' + fmt(r.数量) + '</td><td>' + h(r.配達予定日) + '</td><td>' + h(r.配達先コード) + '</td>' +
+          '<td><select data-i="' + i + '" onchange="confirmTotals()"><option value="">（結ばない）</option>' + options(cands, r.選択) + (others.length ? '<optgroup label="ほかの発注">' + options(others, r.選択) + '</optgroup>' : '') + '</select></td>' +
+          '<td class="num" data-rem></td></tr>';
+      }).join('') : '<tr><td colspan="8" class="muted">確定待ちの行はありません</td></tr>';
+      $('c-done').innerHTML = (done && !done.error && done.length) ? done.map(function (s) {
+        return '<tr><td>' + h(s.出荷明細ID) + '</td><td>' + h(s.コンテナNO) + '</td><td>' + h(s.品目テキスト) + '</td><td class="num">' + fmt(s.数量) + '</td><td>' + h(s.明細ID) + '</td><td><button onclick="confirmUndo(\'' + h(s.出荷明細ID) + '\', this)">外す</button></td></tr>';
+      }).join('') : '<tr><td colspan="6" class="muted">ありません</td></tr>';
+      $('c-go').disabled = !v.rows.length;
+      confirmTotals();
+    });
+  }
+
+  /** 選んだ発注ごとに「この便の合計」と「発注の残」を出し、超えるものを赤にする（確定はできる）。 */
+  function confirmTotals() {
+    var v = CONF.view, rem = {}, name = {}, sum = {}, order = [];
+    v.明細.forEach(function (l) { rem[l.明細ID] = l.残; name[l.明細ID] = l.品名; });
+    $('c-rows').querySelectorAll('select[data-i]').forEach(function (sel) {
+      var r = v.rows[Number(sel.dataset.i)], id = sel.value;
+      sel.closest('tr').querySelector('[data-rem]').textContent = id ? fmt(rem[id]) : '';
+      if (!id) return;
+      if (sum[id] === undefined) { sum[id] = 0; order.push(id); }
+      sum[id] += Number(r.数量) || 0;
+    });
+    $('c-totals').innerHTML = order.map(function (id) {
+      var over = sum[id] > (rem[id] || 0);
+      return '<tr><td>' + h(id) + '</td><td>' + h(name[id] || '') + '</td><td class="num">' + fmt(sum[id]) + '</td><td class="num">' + fmt(rem[id]) + '</td><td class="' + (over ? 'over' : 'muted') + '">' + (over ? '発注の残を超えます' : '') + '</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="muted">発注が選ばれていません</td></tr>';
+  }
+
+  function confirmGo(btn) {
+    var v = CONF.view;
+    var sels = Array.prototype.map.call($('c-rows').querySelectorAll('select[data-i]'), function (sel) { return { 出荷明細ID: v.rows[Number(sel.dataset.i)].出荷明細ID, 明細ID: sel.value }; });
+    var n = sels.filter(function (s) { return s.明細ID; }).length;
+    if (!n) return showResult({ error: '結ぶ発注が1つも選ばれていません' });
+    if (!confirm('便 ' + CONF.ship + ' の ' + n + ' 行を確定します。よろしいですか？')) return;
+    var opened = v.rows.map(function (r) { return { 出荷明細ID: r.出荷明細ID, 数量: r.数量, 品目テキスト: r.品目テキスト, 明細ID: r.明細ID, 紐付状態: r.紐付状態 }; });
+    busy(btn, call('webConfirm', CONF.ship, sels, opened)).then(function (r) {
+      if (showResult(r, r && r.ok ? r.confirmed + ' 行を確定しました。入荷予定もできています' : '')) return;
+      confirmOpen();
+    });
+  }
+
+  function confirmUndo(id, btn) {
+    if (!confirm(id + ' の確定を外します。よろしいですか？')) return;
+    busy(btn, call('webUnconfirm', id)).then(function (r) {
+      if (showResult(r, id + ' の確定を外しました')) return;
+      confirmOpen();
+    });
+  }
+</script>

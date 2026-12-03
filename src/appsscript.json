@@ -2,6 +2,7 @@
   "timeZone": "Asia/Tokyo",
   "runtimeVersion": "V8",
   "exceptionLogging": "STACKDRIVER",
+  "webapp": { "executeAs": "USER_DEPLOYING", "access": "DOMAIN" },
   "dependencies": {
     "enabledAdvancedServices": [
       { "userSymbol": "Drive", "serviceId": "drive", "version": "v2" }

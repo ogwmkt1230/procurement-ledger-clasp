@@ -1,0 +1,106 @@
+<div class="row">
+  <label>届いた日<input type="date" id="r-date" onchange="receiptLoad()"></label>
+  <button onclick="receiptLoad()">読み直す</button>
+</div>
+<p class="muted">その日が予定日の入荷と、予定日を過ぎてまだ実績が入っていない入荷（赤）です。届いた行にチェックを入れ、実績数と賞味期限を直してから押してください。</p>
+<table>
+  <thead><tr><th><input type="checkbox" onclick="receiptAll(this.checked)"></th><th>入荷ID</th><th>品名</th><th>明細ID</th><th>便ID</th><th>予定日</th><th class="num">予定数</th><th>納品場所</th><th class="num">実績数</th><th>賞味期限</th><th></th></tr></thead>
+  <tbody id="r-rows"></tbody>
+</table>
+<div class="row"><button class="primary" id="r-go" onclick="receiptGo(this)">チェックした行を入荷済みにする</button></div>
+
+<div class="panel hidden" id="r-detail">
+  <h2 id="r-detail-title"></h2>
+  <div class="row">
+    <label>納品書日付<input type="date" id="rd-納品書日付"></label>
+    <label>納品書単価<input class="n" id="rd-納品書単価"></label>
+    <label>納品書数量<input class="n" id="rd-納品書数量"></label>
+    <label>納品書金額<input class="n" id="rd-納品書金額"></label>
+    <label>品質コード<input class="s" id="rd-品質コード"></label>
+    <label>賞味期限<input class="s" id="rd-賞味期限"></label>
+    <label>COOOLa登録<input class="s" id="rd-COOOLa登録"></label>
+    <label>入荷報告メール<input class="s" id="rd-入荷報告メール"></label>
+  </div>
+  <div class="row"><button onclick="$('r-detail').classList.add('hidden')">閉じる</button><button class="primary" onclick="receiptDetailSave(this)">詳細を保存</button></div>
+</div>
+
+<div class="row"><label>入荷済みの行の詳細を開く（入荷ID）<input class="s" id="r-open-id" placeholder="RC-2612-001"></label><button onclick="receiptDetail($('r-open-id').value.trim())">開く</button></div>
+
+<div class="panel">
+  <h2>予定にない入荷を記録</h2>
+  <p class="muted">国内の仕入先・LOEM など、入荷予定がない入荷です。発注中の明細から選びます。</p>
+  <div class="row">
+    <label>発注の明細<select id="ru-line" style="min-width:420px"></select></label>
+    <label>入荷日<input type="date" id="ru-date"></label>
+    <label>実績数<input class="n" id="ru-qty"></label>
+    <label>賞味期限<input class="s" id="ru-exp"></label>
+    <label>納品場所<input class="s" id="ru-place"></label>
+    <button class="primary" onclick="receiptUnplanned(this)">記録する</button>
+  </div>
+</div>
+
+<script>
+  var RCPT = { rows: [], detailId: '' };
+  var RD_FIELDS = ['納品書日付', '納品書単価', '納品書数量', '納品書金額', '品質コード', '賞味期限', 'COOOLa登録', '入荷報告メール'];
+
+  function receiptOpen() {
+    if (!$('r-date').value) { $('r-date').value = today(); $('ru-date').value = today(); }
+    receiptLoad();
+    call('webOpenLinesForReceipt').then(function (list) {
+      if (list && list.error) return;
+      $('ru-line').innerHTML = '<option value="">（選ぶ）</option>' + options(list.map(function (l) { return { v: l.明細ID, t: l.明細ID + ' ' + l.ブランド + ' ' + l.仕入先コード + ' ' + l.品名 + '（' + fmt(l.数量) + '）' }; }));
+    });
+  }
+  function receiptLoad() {
+    call('webReceiptDay', $('r-date').value).then(function (r) {
+      if (r && r.error) return showResult(r);
+      RCPT.rows = r.rows;
+      $('r-rows').innerHTML = r.rows.length ? r.rows.map(function (x, i) {
+        return '<tr class="' + (x.遅れ ? 'late' : '') + '"><td><input type="checkbox" data-i="' + i + '"></td><td>' + h(x.入荷ID) + '</td><td>' + h(x.品名) + '</td><td>' + h(x.明細ID) + '</td><td>' + h(x.便ID) + '</td><td>' + h(x.予定日) + (x.遅れ ? '（遅れ）' : '') + '</td><td class="num">' + fmt(x.予定数) + '</td><td>' + h(x.納品場所) + '</td>' +
+          '<td><input class="n" data-q="' + i + '" value="' + h(x.予定数) + '"></td><td><input class="s" data-e="' + i + '" value="' + h(x.賞味期限) + '"></td><td><button onclick="receiptDetail(\'' + h(x.入荷ID) + '\')">詳細</button></td></tr>';
+      }).join('') : '<tr><td colspan="11" class="muted">この日の入荷予定はありません</td></tr>';
+    });
+  }
+  function receiptAll(on) { $('r-rows').querySelectorAll('input[type=checkbox]').forEach(function (c) { c.checked = on; }); }
+  function receiptGo(btn, force, entries) {
+    entries = entries || Array.prototype.filter.call($('r-rows').querySelectorAll('input[type=checkbox]'), function (c) { return c.checked; }).map(function (c) {
+      var i = c.dataset.i;
+      return { 入荷ID: RCPT.rows[i].入荷ID, 実績数: $('r-rows').querySelector('[data-q="' + i + '"]').value.trim(), 賞味期限: $('r-rows').querySelector('[data-e="' + i + '"]').value.trim() };
+    });
+    if (!entries.length) return showResult({ error: 'チェックした行がありません' });
+    busy(btn, call('webRecordReceipts', $('r-date').value, entries, !!force)).then(function (r) {
+      if (r && r.confirms && r.confirms.length && !(r.errors || []).length) {
+        if (confirm(r.confirms.join('\n') + '\n\nこのまま入荷済みにしますか？')) return receiptGo(btn, true, entries);
+        return showResult({ error: '取りやめました' });
+      }
+      if (showResult(r, r && r.ok ? r.recorded + ' 行を入荷済みにしました' : '')) return;
+      receiptLoad();
+    });
+  }
+  function receiptDetail(id) {
+    if (!id) return;
+    call('webReceiptRow', id).then(function (r) {
+      if (r && r.error) return showResult(r);
+      RCPT.detailId = id;
+      $('r-detail-title').textContent = '詳細：' + id + '（' + (r.明細ID || '') + (r.入荷日 ? '、入荷日 ' + r.入荷日 : '、未入荷') + '）';
+      RD_FIELDS.forEach(function (f) { $('rd-' + f).value = f === '納品書日付' ? toInputDate(r[f]) : (r[f] === null ? '' : r[f]); });
+      $('r-detail').classList.remove('hidden');
+      $('r-detail').scrollIntoView({ block: 'nearest' });
+    });
+  }
+  function receiptDetailSave(btn) {
+    var d = {};
+    RD_FIELDS.forEach(function (f) { d[f] = $('rd-' + f).value.trim(); });
+    busy(btn, call('webReceiptDetail', RCPT.detailId, d)).then(function (r) {
+      if (showResult(r, RCPT.detailId + ' の詳細を保存しました')) return;
+      $('r-detail').classList.add('hidden');
+    });
+  }
+  function receiptUnplanned(btn) {
+    var f = { 明細ID: $('ru-line').value, 入荷日: $('ru-date').value, 実績数: $('ru-qty').value.trim(), 賞味期限: $('ru-exp').value.trim(), 納品場所: $('ru-place').value.trim() };
+    busy(btn, call('webUnplannedReceipt', f)).then(function (r) {
+      if (showResult(r, r && r.ok ? r.入荷ID + ' として記録しました' : '')) return;
+      $('ru-qty').value = ''; $('ru-exp').value = ''; $('ru-place').value = '';
+    });
+  }
+</script>

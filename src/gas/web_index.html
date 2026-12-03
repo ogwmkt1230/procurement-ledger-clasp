@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --line:#d0d7de; --bg:#ffffff; --soft:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warnbg:#fff8c5; --err:#cf222e; --errbg:#ffebe9; --ok:#1a7f37; --okbg:#dafbe1; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; color: var(--fg); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--soft); }
+  header h1 { font-size: 16px; margin: 0; }
+  header .who { margin-left: auto; color: var(--muted); }
+  nav { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  nav button { border: 0; background: none; padding: 10px 14px; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); }
+  nav button.on { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 16px 20px 60px; max-width: 1280px; }
+  section.tab { display: none; }
+  section.tab.on { display: block; }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; white-space: nowrap; }
+  td.num, th.num { text-align: right; }
+  input, select, textarea { font: inherit; padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; max-width: 100%; }
+  input.n { width: 90px; text-align: right; }
+  input.s { width: 110px; }
+  button { font: inherit; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: wait; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: flex-end; margin: 6px 0; }
+  .row label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
+  .row label > * { color: var(--fg); font-size: 14px; }
+  .muted { color: var(--muted); }
+  .late, tr.late td { color: var(--err); }
+  .over { color: var(--err); font-weight: 600; }
+  .msg { margin: 8px 0; padding: 8px 12px; border-radius: 6px; white-space: pre-wrap; }
+  .msg.err { background: var(--errbg); color: var(--err); }
+  .msg.warn { background: var(--warnbg); color: var(--warn); }
+  .msg.ok { background: var(--okbg); color: var(--ok); }
+  .panel { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 10px 0; background: #fff; }
+  .hidden { display: none !important; }
+  .list button.link { border: 0; background: none; color: var(--accent); padding: 0; cursor: pointer; text-decoration: underline; }
+</style>
+</head>
+<body>
+<header><h1>統合台帳 入力</h1><span class="who" id="who">読み込み中…</span></header>
+<nav id="tabs"></nav>
+<main>
+  <div id="msg"></div>
+  <section class="tab" id="tab-order"><?!= include_('web_order') ?></section>
+  <section class="tab" id="tab-confirm"><?!= include_('web_confirm') ?></section>
+  <section class="tab" id="tab-receipt"><?!= include_('web_receipt') ?></section>
+  <section class="tab" id="tab-payment"><?!= include_('web_payment') ?></section>
+</main>
+<script>
+  /** 共通の部品。BOOT はサーバーの webBootstrap の結果。 */
+  var BOOT = null;
+  function h(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function $(id) { return document.getElementById(id); }
+  /** google.script.run を Promise に。 */
+  function call(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (ok, ng) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(ng); r[fn].apply(r, args); });
+  }
+  /** サーバーの error・errors・warnings・confirms をそのまま出す。エラーがあれば true。 */
+  function showResult(res, okText) {
+    var box = $('msg'), out = '';
+    if (!res) res = { error: '応答がありません' };
+    var errs = [].concat(res.error ? [res.error] : [], res.errors || []);
+    if (errs.length) out += '<div class="msg err">' + h(errs.join('\n')) + '</div>';
+    if (res.warnings && res.warnings.length) out += '<div class="msg warn">注意：\n' + h(res.warnings.join('\n')) + '</div>';
+    if (!errs.length && okText) out += '<div class="msg ok">' + h(okText) + '</div>';
+    box.innerHTML = out;
+    if (out) box.scrollIntoView({ block: 'nearest' });
+    return errs.length > 0;
+  }
+  function clearMsg() { $('msg').innerHTML = ''; }
+  /** 送信中はボタンを押せなくする。 */
+  function busy(btn, promise) {
+    if (btn) btn.disabled = true;
+    return promise.catch(function (e) { return { error: String(e && e.message || e) }; }).then(function (r) { if (btn) btn.disabled = false; return r; });
+  }
+  function today() { return BOOT && BOOT.today ? BOOT.today.replace(/\//g, '-') : new Date().toISOString().slice(0, 10); }
+  function toInputDate(s) { var m = String(s || '').match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/); return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : ''; }
+  function num(v) { var n = Number(String(v === null || v === undefined ? '' : v).replace(/,/g, '')); return v === '' || v === null || v === undefined || isNaN(n) ? null : n; }
+  function fmt(n) { return n === null || n === undefined || n === '' ? '' : Number(n).toLocaleString('ja-JP'); }
+  function options(list, value, label) { return list.map(function (x) { var v = typeof x === 'object' ? x.v : x, t = typeof x === 'object' ? x.t : x; return '<option value="' + h(v) + '"' + (String(v) === String(value) ? ' selected' : '') + '>' + h(t) + '</option>'; }).join(''); }
+
+  var TABS = [];
+  function showTab(id) {
+    TABS.forEach(function (t) { $('tab-' + t.id).classList.toggle('on', t.id === id); $('nav-' + t.id).classList.toggle('on', t.id === id); });
+    clearMsg();
+    var t = TABS.filter(function (x) { return x.id === id; })[0];
+    if (t && t.open) t.open();
+  }
+
+  call('webBootstrap').then(function (b) {
+    if (b && b.error) { $('who').textContent = ''; showResult(b); return; }
+    BOOT = b;
+    var p = b.person;
+    $('who').textContent = p.name + '（' + p.roles.join('・') + (p.brands.length ? '／' + p.brands.join('・') : '') + '）';
+    var canOrder = b.brands.length > 0;
+    if (canOrder) TABS.push({ id: 'order', t: '発注', open: window.orderOpen });
+    if (canOrder) TABS.push({ id: 'confirm', t: '確定', open: window.confirmOpen });
+    if (p.canReceive) TABS.push({ id: 'receipt', t: '入荷', open: window.receiptOpen });
+    if (canOrder) TABS.push({ id: 'payment', t: '支払', open: window.paymentOpen });
+    $('tabs').innerHTML = TABS.map(function (t) { return '<button id="nav-' + t.id + '" onclick="showTab(\'' + t.id + '\')">' + t.t + '</button>'; }).join('');
+    if (TABS.length) showTab(TABS[0].id); else showResult({ error: '使える画面がありません（担当マスタの役割を確かめてください）' });
+  }).catch(function (e) { showResult({ error: String(e && e.message || e) }); });
+</script>
+</body>
+</html>
