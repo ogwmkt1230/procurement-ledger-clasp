@@ -32,5 +32,5 @@ test('gas: moduleなしの単一スコープで全ファイルが読み込め、
   assert.strictEqual(vm.runInContext("orderFormToRows({ブランド:'Yunth',仕入先コード:'S',発注日:'2026-12-03',通貨:'円',items:[{種別:'商品',品名:'x',単価:1,数量:2}]}, {roles:['管理'],brands:[]}, {kinds:[]}, [], new Date()).rows[0].明細ID", ctx), 'PO-2612-001-01');
   assert.strictEqual(vm.runInContext("isBusinessDay(new Date(2026,11,5))", ctx), false);
   assert.strictEqual(vm.runInContext("buildAlerts({lines:[{明細ID:'P-01',ブランド:'',状態:'発注中',要確認:'x'}]}, [{メール:'m',役割:'管理'}], new Date(2026,11,3), '')[0].sections.length", ctx), 2);
-  assert.strictEqual(vm.runInContext("typeof doGet + typeof webSaveOrder + typeof webConfirm + typeof webRecordReceipts + typeof webAddPayment", ctx), 'functionfunctionfunctionfunctionfunction');
+  assert.strictEqual(vm.runInContext("typeof doGet + typeof webSaveOrder + typeof webConfirm + typeof webRecordReceipts + typeof webAddPayment + typeof sendMorningAlerts", ctx), 'functionfunctionfunctionfunctionfunctionfunction');
 });

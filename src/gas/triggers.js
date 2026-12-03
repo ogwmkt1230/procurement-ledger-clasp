@@ -3,6 +3,7 @@ function onOpen() {
     .addItem('NX取り込み', 'importNxFromInbox')
     .addItem('ビュー更新', 'renderViews')
     .addItem('移行（ブランド選択）', 'migrateBrandPrompt')
+    .addItem('Slack通知を今すぐ送る（テスト）', 'sendMorningAlertsNow')
     .addSeparator()
     .addItem('初期設定', 'setupLedger')
     .addToUi();
